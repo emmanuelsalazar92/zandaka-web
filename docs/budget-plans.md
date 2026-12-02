@@ -78,3 +78,11 @@ El orden DOM sigue encabezado, neto, pestañas, contenido y resumen del día 1. 
 - `e2e/budget-plan.spec.ts`: matriz de lectura/accesibilidad, creación, guardado, copia, preparación, confirmación, pérdida de respuesta y recuperación sin duplicación. Usa API simulada sintética; las pruebas HTTP reales y de atomicidad están en la API.
 
 Requiere imágenes compatibles web/API y la tabla auxiliar **`budget_plan`** preparada explícitamente; `transfer_request` sigue siendo necesario para asignar. Si falta preparación se muestra un estado indisponible con reintento, sin simular éxito ni volver al fondeo anterior. **Ambas tablas quedaron preparadas/verificadas en la [entrega real del 5 de noviembre](deployments/2026-11-05-testing.md).** Para otro bloque seguir [la guía de despliegue API](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/deploy-testing.md): la ampliación del worker y la aceptación Windows están completas; crear un plan nuevo con perfil `za90-za97` y verificar compatibilidad después del backup. La aceptación previa no había preparado DB ni desplegado. Publicar imágenes tampoco lo hace.
+
+## Cierre mensual (ZA-124)
+
+Desde **Seguimiento por sobre**, selecciona **Revisar cierre**. La revisión muestra el mes, el corte contable de Costa Rica, la hora de consulta y el saldo por moneda, con desglose por sobre. El saldo proviene del libro al corte para las cuentas activas incluidas. Los pendientes distinguen las conciliaciones abiertas de las que hacen falta y explican las diferencias en los sobres.
+
+Los enlaces a Conciliación conservan cuenta, corte y ficha cuando corresponde. Los enlaces a Movimientos acotan los gastos al sobre, la cuenta y el período hasta el corte. Ambos ofrecen **Volver al cierre** para regresar al mismo presupuesto. **Por verificar** indica que falta evidencia. **Al día** se reserva para meses pasados con revisión completa y sin pendientes.
+
+La consulta es de solo lectura y requiere versiones compatibles de web y API. ZA-124 usa el esquema existente.

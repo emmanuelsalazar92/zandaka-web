@@ -92,22 +92,33 @@ export function PlanTracking({
     )
     return () => controller.abort()
   }, [planId, month, request])
+  const reviewLink = (
+    <Button variant="outline" asChild>
+      <Link href={`/budgets/plans/${planId}/close-review`}>Revisar cierre</Link>
+    </Button>
+  )
   if (result?.request !== request) return <LoadingState>Consultando gastos del mes…</LoadingState>
   const data = result.data
   if (!data)
     return (
       <Feedback tone="warning" title="Seguimiento no disponible">
-        <Button variant="outline" onClick={() => setRequest((value) => value + 1)}>
-          Volver a consultar
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setRequest((value) => value + 1)}>
+            Volver a consultar
+          </Button>
+          {reviewLink}
+        </div>
       </Feedback>
     )
   if (data.revision !== revision)
     return (
       <Feedback tone="warning" title="El presupuesto cambió">
-        <Button variant="outline" onClick={onReload}>
-          Actualizar presupuesto
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={onReload}>
+            Actualizar presupuesto
+          </Button>
+          {reviewLink}
+        </div>
       </Feedback>
     )
   return (
@@ -119,9 +130,12 @@ export function PlanTracking({
             {formatIsoDateOnly(data.from)} al {formatIsoDateOnly(data.to)} · Fecha contable
           </p>
         </div>
-        <Button variant="outline" onClick={() => setRequest((value) => value + 1)}>
-          Actualizar seguimiento
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setRequest((value) => value + 1)}>
+            Actualizar seguimiento
+          </Button>
+          {reviewLink}
+        </div>
       </div>
       {dirty && (
         <p className="text-sm text-muted-foreground">

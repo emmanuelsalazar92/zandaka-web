@@ -27,6 +27,78 @@ type Mode =
   | "malformed-fund"
   | "rejected-fund"
   | "missing-setup"
+
+test("monthly close shows cutoff evidence and keeps the context when reviewing expenses", async ({
+  page,
+  baseURL,
+}) => {
+  await installSyntheticAPI(page, "current", { origin: baseURL })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const closePath = `/budgets/plans/${planId}/close-review`
+  const envelope = {
+    accountId: 1,
+    accountName: "Cuenta sintética",
+    envelopeId: 2,
+    categoryName: "Casa",
+    currency: "CRC",
+  }
+  let available = true
+  await page.route("**/api/budget-plans/*/close-review?*", (route) =>
+    route.fulfill({
+      json: {
+        planId,
+        month: "2025-01",
+        from: "2025-01-01",
+        to: "2025-01-31",
+        cutoff: "2025-01-31",
+        reviewedAt: "2025-02-01T10:00:00.000Z",
+        state: "past",
+        balances: {
+          totals: [{ currency: "CRC", amount: "40" }],
+          envelopes: [{ ...envelope, amount: "40" }],
+        },
+        reconciliations: available
+          ? [
+              {
+                id: 1,
+                name: envelope.accountName,
+                currency: "CRC",
+                status: "open",
+                reconciliationId: 3,
+                date: "2025-01-31",
+              },
+            ]
+          : null,
+        differences: {
+          rows: [{ ...envelope, kind: "overspent", amount: "5" }],
+          unmappedCount: 0,
+          unverified: false,
+          planIncomplete: false,
+        },
+      },
+    }),
+  )
+  await page.goto(closePath)
+  await expect(page.getByText("Con pendientes", { exact: true })).toBeVisible()
+  await expect(page.getByText(formatPlanMoney("40", "CRC"), { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: "Revisar conciliación de Cuenta sintética" }),
+  ).toHaveAttribute(
+    "href",
+    `/reconciliation?source=budget-close&accountId=1&cutoff=2025-01-31&closePlan=${planId}&reconciliationId=3`,
+  )
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByRole("link", { name: /Ver gastos de Casa/ }).click()
+  await expect(page).toHaveURL(/accountId=1&accountEnvelopeId=2&cutoff=2025-01-31/)
+  await page.getByRole("link", { name: "Volver al cierre" }).click()
+  await expect(page).toHaveURL(closePath)
+  await expect(page.getByText("Con pendientes", { exact: true })).toBeVisible()
+  available = false
+  await page.getByRole("button", { name: "Actualizar revisión" }).click()
+  await expect(page.getByText("Por verificar", { exact: true }).first()).toBeVisible()
+  await expect(page.getByText("Al día", { exact: true })).toHaveCount(0)
+})
+
 async function fixture(
   page: Page,
   mode: Mode = "success",

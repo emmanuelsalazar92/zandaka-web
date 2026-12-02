@@ -50,19 +50,21 @@ import { cn } from "@/lib/utils"
 
 export function ReconciliationCreate({
   account,
+  initialDate,
   onClose,
   onCreated,
   onReview,
   onReturnFocus,
 }: {
   account: ReconciliationAccount
+  initialDate?: string
   onClose: () => void
   onCreated: (record: ReconciliationRecord) => void
   onReview: () => void
   onReturnFocus: () => void
 }) {
   const usage = useUsageTask("reconciliation")
-  const [date, setDate] = React.useState(getAccountingDate),
+  const [date, setDate] = React.useState(() => initialDate ?? getAccountingDate()),
     [countMethod, setMethod] = React.useState<ReconciliationCountMethod>(
       account.type === "CASH" ? "DENOMINATION_COUNT" : "MANUAL_TOTAL",
     )

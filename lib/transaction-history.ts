@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { budgetCloseCutoff } from "@/lib/budget-plan-close"
 import { dashboardAccountId, dashboardMonthRange } from "@/lib/dashboard-period"
 
 export const emptyHistoryFilters = {
@@ -37,10 +38,16 @@ export function budgetTrackingHistoryFilters(params: URLSearchParams): HistoryFi
   if (!accountId || !accountEnvelopeId) return null
   try {
     const range = dashboardMonthRange(params.get("month") ?? "")
+    const cutoff = budgetCloseCutoff(params.get("cutoff"))
+    if (
+      params.has("cutoff") &&
+      (params.getAll("cutoff").length !== 1 || !cutoff || cutoff < range.from || cutoff > range.to)
+    )
+      return null
     return {
       ...emptyHistoryFilters,
       dateFrom: range.from,
-      dateTo: range.to,
+      dateTo: cutoff ?? range.to,
       type: "EXPENSE",
       accountId,
       accountEnvelopeId,

@@ -1,6 +1,7 @@
 "use client"
 
 import { Plus, RefreshCw } from "lucide-react"
+import Link from "next/link"
 import * as React from "react"
 
 import { PageHeader } from "@/components/page-header"
@@ -29,11 +30,15 @@ import {
 } from "@/lib/reconciliation-review"
 import { cn } from "@/lib/utils"
 
-export function ReconciliationContent() {
+export function ReconciliationContent({
+  closing,
+}: {
+  closing?: { accountId: string; cutoff: string; returnPath: string; detailId: number | null }
+}) {
   const accounts = useReconciliationRead("accounts", fetchReconciliationAccounts)
-  const [accountId, setAccount] = React.useState(""),
+  const [accountId, setAccount] = React.useState(closing?.accountId ?? ""),
     [creating, setCreating] = React.useState(false),
-    [detailId, setDetail] = React.useState<number | null>(null)
+    [detailId, setDetail] = React.useState<number | null>(closing?.detailId ?? null)
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const id = dashboardAccountId(params.get("accountId"))
@@ -99,6 +104,11 @@ export function ReconciliationContent() {
         description="Compara lo registrado con tu saldo real y revisa cada diferencia con contexto."
         actionsLabel="Acciones de conciliación"
       >
+        {closing && (
+          <Button variant="outline" asChild>
+            <Link href={closing.returnPath}>Volver al cierre</Link>
+          </Button>
+        )}
         <Button
           ref={createTrigger}
           disabled={
@@ -125,6 +135,11 @@ export function ReconciliationContent() {
           Actualizar
         </Button>
       </PageHeader>
+      {closing?.accountId === accountId && closing && (
+        <p className="text-sm text-muted-foreground">
+          Corte del cierre · {formatIsoDateOnly(closing.cutoff)}
+        </p>
+      )}
       {notice && <Feedback title={notice.title}>{notice.description}</Feedback>}
       {accounts.loading ? (
         <LoadingState>Cargando cuentas…</LoadingState>
@@ -167,6 +182,7 @@ export function ReconciliationContent() {
               }))}
               onValueChange={(value) => {
                 setAccount(value)
+                setDetail(null)
                 setNotice(null)
               }}
             />
@@ -320,6 +336,7 @@ export function ReconciliationContent() {
             <ReconciliationCreate
               key={selected.id}
               account={selected}
+              initialDate={closing?.accountId === accountId ? closing?.cutoff : undefined}
               onClose={() => setCreating(false)}
               onCreated={onCreated}
               onReview={() => {

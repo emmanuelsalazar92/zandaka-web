@@ -73,7 +73,10 @@ interface TransactionLine {
 }
 
 const API_BASE_URL = "/api"
-export function TransactionsContent({ initialMovementId }: { initialMovementId?: number } = {}) {
+export function TransactionsContent({
+  initialMovementId,
+  closingReturn,
+}: { initialMovementId?: number; closingReturn?: string | null } = {}) {
   const [detailId, setDetailId] = React.useState<number | null>(initialMovementId ?? null)
   const detailTrigger = React.useRef<HTMLButtonElement | null>(null)
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
@@ -523,6 +526,11 @@ export function TransactionsContent({ initialMovementId }: { initialMovementId?:
         actionsLabel="Acciones de movimientos"
         data-testid="transactions-header"
       >
+        {closingReturn && (
+          <Button variant="outline" asChild>
+            <Link href={closingReturn}>Volver al cierre</Link>
+          </Button>
+        )}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:justify-end">
           <Button
             variant="outline"
