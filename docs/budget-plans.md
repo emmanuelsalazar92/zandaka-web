@@ -55,6 +55,12 @@ En **Vincular cargo**, consulta el ID del movimiento y selecciona la línea del 
 
 ZA-122 requiere preparar explícitamente `subscription_definition` y `subscription_charge` en testing. La edición manual de suscripciones de ZA-97 sigue disponible en **Plan del mes**.
 
+## Reserva de ingresos · ZA-123
+
+En **Ingreso**, abre **Rastrear reserva de ingresos**. Vincula una o varias quincenas por ID de movimiento y línea. Escribe cuánto del crédito irá al mes destino. Para anotar un traslado elige el movimiento USD a USD. Para una conversión elige la salida USD y la entrada CRC registradas y escribe qué parte de la reserva se convirtió. Registra los pasos en su orden contable.
+
+**Aún reservado** muestra lo que queda del tramo en USD. **Libre para reservar** muestra qué parte del crédito quedó sin asignar entre meses. Marca **Ubicación por verificar** si falta evidencia de un traslado. La disponibilidad bancaria queda desconocida. Puedes corregir o quitar la anotación y guardar de nuevo. Este flujo no mueve dinero ni modifica el libro.
+
 ## Panel del listado
 
 El listado en /budgets usa el mismo ancho, márgenes y superficie Marea de Conciliación. El panel reúne las acciones, el acceso histórico, los estados de carga y error, las filas y la paginación. La prueba visual compara ambas rutas en claro y oscuro a 390 y 1440 px.

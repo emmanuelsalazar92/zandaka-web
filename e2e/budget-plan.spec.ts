@@ -845,6 +845,115 @@ test("subscription forecast copies the catalog and links the selected imported e
   expect(a11y.violations.map((violation) => violation.id)).toEqual([])
 })
 
+test("income reserve links a USD credit and transfer without posting movements", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  const state = await fixture(page)
+  let writes = 0
+  let annotations: unknown[] = []
+  const data = () => ({
+    planId,
+    planRevision: 1,
+    revision: writes,
+    month: "2026-11",
+    incomeMonth: "2026-05",
+    annotations,
+    traces: writes
+      ? [
+          {
+            lineId: 101,
+            date: "2026-05-15",
+            description: "Ingreso sintético",
+            originAccount: "BAC USD",
+            credit: "1000",
+            free: "300",
+            converted: "0",
+            remaining: "700",
+            locations: [{ accountId: 4, accountName: "Grupo Mutual USD", amount: "700" }],
+          },
+        ]
+      : [],
+  })
+  await page.route(/\/api\/budget-plans\/[^/]+\/income-reserve\?/, (route) => {
+    if (route.request().method() === "PUT") {
+      const payload = route.request().postDataJSON()
+      expect(payload.annotations).toEqual([
+        {
+          origin: { transactionId: 91, lineId: 101 },
+          amount: "700",
+          locationUnverified: false,
+          events: [
+            {
+              kind: "transfer",
+              debit: { transactionId: 92, lineId: 201 },
+              credit: { transactionId: 92, lineId: 202 },
+              amount: "700",
+            },
+          ],
+        },
+      ])
+      annotations = payload.annotations
+      writes++
+    }
+    return route.fulfill({ json: data() })
+  })
+  await page.route(/\/api\/transactions\/(91|92)\?/, (route) => {
+    const origin = route.request().url().includes("/91?")
+    const makeLine = (id: number, accountId: number, accountName: string, amount: number) => ({
+      id,
+      accountId,
+      accountName,
+      accountCurrency: "USD",
+      institutionName: "Banco sintético",
+      envelopeId: id,
+      categoryName: "Disponible",
+      envelopeActive: true,
+      amount,
+    })
+    return route.fulfill({
+      json: {
+        id: origin ? 91 : 92,
+        userId: 1,
+        date: origin ? "2026-05-15" : "2026-06-01",
+        description: origin ? "Ingreso sintético" : "Traslado sintético",
+        type: origin ? "INCOME" : "TRANSFER",
+        createdAt: null,
+        correction: { available: false, reason: "NO_AUDITED_CORRECTION_FLOW" },
+        lines: origin
+          ? [makeLine(101, 1, "BAC USD", 1000)]
+          : [makeLine(201, 1, "BAC USD", -700), makeLine(202, 4, "Grupo Mutual USD", 700)],
+      },
+    })
+  })
+  await open(page)
+  await page.getByRole("tab", { name: "Ingreso", exact: true }).click()
+  await page.getByRole("link", { name: "Rastrear reserva de ingresos" }).click()
+  await expect(page.getByRole("heading", { name: "Reserva de ingresos" })).toBeVisible()
+  const select = async (id: string) => {
+    const dialog = page.getByRole("dialog")
+    await dialog.getByLabel("ID del movimiento").fill(id)
+    await dialog.getByRole("button", { name: "Consultar movimiento" }).click()
+    await dialog.getByRole("button", { name: "Elegir línea" }).click()
+  }
+  await page.getByRole("button", { name: "Vincular ingreso" }).click()
+  await select("91")
+  await page.getByLabel("Importe reservado USD · ingreso 1").fill("700")
+  await page.getByRole("button", { name: "Añadir traslado" }).click()
+  await page.getByRole("button", { name: "Elegir traslado" }).click()
+  await select("92")
+  await page.getByLabel("USD del paso 1 · ingreso 1").fill("700")
+  expect(writes).toBe(0)
+  await page.getByRole("button", { name: "Guardar reserva" }).click()
+  await expect(page.getByText(/Grupo Mutual USD · USD.*700/)).toBeVisible()
+  await expect(page.getByText("Disponibilidad bancaria: desconocida.")).toBeVisible()
+  await page.reload()
+  await expect(page.getByText("Libre para reservar", { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  expect(writes).toBe(1)
+  expect(state.bodies).toHaveLength(0)
+})
+
 test("applying is explicit, single-shot and leaves a persistent receipt", async ({ page }) => {
   const state = await fixture(page)
   await open(page)

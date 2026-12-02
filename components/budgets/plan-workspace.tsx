@@ -592,6 +592,13 @@ export function BudgetPlanWorkspace({
                 </PlanField>
               </div>
             </fieldset>
+            {saved && (
+              <Button asChild variant="outline" className="mt-4">
+                <Link href={`/budgets/plans/${saved.id}/income-reserve`}>
+                  Rastrear reserva de ingresos
+                </Link>
+              </Button>
+            )}
           </section>
           <section
             role="tabpanel"
