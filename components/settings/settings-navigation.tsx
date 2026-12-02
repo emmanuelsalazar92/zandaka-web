@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  Activity,
   Building2,
   Coins,
   FolderTree,
@@ -19,6 +20,7 @@ const destinations = [
   { id: "cash", href: "/settings?section=cash", label: "Efectivo", icon: Coins },
   { id: "payroll", href: "/settings?section=payroll", label: "Nómina", icon: SlidersHorizontal },
   { id: "rules", href: "/settings?section=rules", label: "Automatización", icon: WandSparkles },
+  { id: "health", href: "/console", label: "Salud de la aplicación", icon: Activity },
 ] as const
 
 export function SettingsNavigation({
@@ -36,7 +38,7 @@ export function SettingsNavigation({
           href={href}
           aria-current={current === id ? "page" : undefined}
           onClick={
-            onSectionChange && id !== "institutions" && id !== "categories"
+            onSectionChange && href.startsWith("/settings")
               ? (event) => {
                   if (
                     event.button ||
