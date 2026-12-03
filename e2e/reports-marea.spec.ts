@@ -78,6 +78,7 @@ test("legacy fractional archive opens without changing stored totals or loading 
   )
   await page.goto("/reports")
   const panel = page.getByRole("region", { name: "Versión histórica seleccionada" })
+  await panel.getByText("Trazabilidad y notas", { exact: true }).click()
   await expect(panel).toContainText("CRC 2 000,12")
   await expect(panel).toContainText("CRC 1 000,00")
   await expect(panel.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
@@ -95,16 +96,15 @@ test("version selection and comparison are read-only and preserve the stored val
   await page.setViewportSize({ width: 390, height: 1000 })
   await fixture(page)
   await page.goto("/reports")
-  await expect(page.getByRole("region", { name: "Versión histórica seleccionada" })).toContainText(
-    "Versión 2",
-  )
+  await expect(page.getByLabel("Versión a consultar")).toHaveValue("1")
   await page.getByLabel("Comparar con otra versión del mismo mes").selectOption("2")
   await expect(page.getByRole("region", { name: "Comparación de versiones" })).toContainText(
     "Versión 1",
   )
   await page.getByLabel("Versión a consultar", { exact: true }).selectOption("2")
   const panel = page.getByRole("region", { name: "Versión histórica seleccionada" })
-  await expect(panel).toContainText("Versión anterior")
+  await panel.getByText("Trazabilidad y notas", { exact: true }).click()
+  await expect(panel).toContainText("Versión 1")
   await expect(panel).toContainText("CRC 4 000,00")
   await expect(panel.getByRole("link", { name: "Descargar PDF" })).toHaveAttribute(
     "href",
@@ -114,7 +114,6 @@ test("version selection and comparison are read-only and preserve the stored val
     page.frameLocator("iframe").getByRole("heading", { name: "Detalle conservado" }),
   ).toBeVisible()
   expect(await page.locator("body").getAttribute("data-report-script")).toBeNull()
-  await panel.getByText("Trazabilidad y notas", { exact: true }).click()
   await expect(panel).toContainText("#5")
   await expect(panel).toContainText("#6")
 })
@@ -123,6 +122,7 @@ test("failed document keeps essential information and download available", async
   await page.goto("/reports")
   await expect(page.getByText("Vista del documento no disponible", { exact: true })).toBeVisible()
   await expect(page.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
+  await page.getByText("Trazabilidad y notas", { exact: true }).click()
   await expect(page.getByText("Saldo original · CRC", { exact: true })).toBeVisible()
   await expect(page.locator("iframe")).toHaveCount(0)
 })
@@ -131,6 +131,79 @@ test("generation metadata outage leaves the historical archive usable", async ({
   await page.goto("/reports")
   await expect(page.getByRole("button", { name: "Generar reporte", exact: true })).toBeDisabled()
   await expect(page.getByRole("region", { name: "Versión histórica seleccionada" })).toBeVisible()
+})
+
+test("24 months, keyboard selection, archive refresh and selected-version fallback", async ({
+  page,
+}) => {
+  await fixture(page)
+  const months = Array.from({ length: 24 }, (_, index) => ({
+    ...snapshot,
+    id: 100 + index,
+    report_month: new Date(Date.UTC(2026, 10 - index, 1)).toISOString().slice(0, 7),
+  })).reverse()
+  const older = { ...snapshot, id: 2, version: 1, is_latest: 0 }
+  let listing = [...months, older]
+  let fails = false
+  let listReads = 0
+  await page.route("**/api/reports?*", (route) => {
+    listReads++
+    return fails ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: listing })
+  })
+  await page.goto("/reports")
+  const month = page.getByLabel("Mes del reporte", { exact: true })
+  const version = page.getByLabel("Versión a consultar", { exact: true })
+  const refresh = page.getByRole("button", { name: "Actualizar archivo" })
+  const download = page.getByRole("link", { name: "Descargar PDF" })
+  await expect(month).toHaveValue("2026-11")
+  await expect(version).toHaveValue("100")
+  await expect(month.locator("option")).toHaveCount(24)
+  expect(
+    await month
+      .locator("optgroup")
+      .evaluateAll((groups) => groups.map((group) => group.getAttribute("label"))),
+  ).toEqual(["2026", "2025", "2024"])
+  expect(
+    await month
+      .locator("option")
+      .evaluateAll((options) => options.map((option) => option.getAttribute("value"))),
+  ).toEqual(months.map((item) => item.report_month).reverse())
+  await month.focus()
+  await page.keyboard.press("ArrowDown")
+  await expect(month).toHaveValue("2026-10")
+  await expect(month).toBeFocused()
+  await expect(version).toHaveCount(0)
+  await month.selectOption("2024-12")
+  await expect(download).toHaveAttribute("href", "/api/reports/123/pdf?disposition=attachment")
+  await month.selectOption("2026-11")
+  await expect(version).toHaveValue("100")
+  await version.focus()
+  await page.keyboard.press("ArrowDown")
+  await expect(version).toHaveValue("2")
+  await expect(version).toBeFocused()
+  await expect(download).toHaveAttribute("href", "/api/reports/2/pdf?disposition=attachment")
+
+  await refresh.click()
+  await expect.poll(() => listReads).toBe(2)
+  await expect(refresh).toBeEnabled()
+  await expect(version).toHaveValue("2")
+  await expect(refresh).toBeFocused()
+  listing = months
+  await refresh.click()
+  await expect(
+    page.getByRole("status").filter({ hasText: "La versión anterior ya no está disponible" }),
+  ).toContainText("versión 2")
+  await expect(version).toHaveCount(0)
+  await expect(download).toHaveAttribute("href", "/api/reports/100/pdf?disposition=attachment")
+  fails = true
+  await refresh.click()
+  await expect(page.getByRole("alert").filter({ hasText: "Consulta de reportes" })).toBeVisible()
+  await expect(month).toHaveValue("2026-11")
+  fails = false
+  listing = []
+  await refresh.click()
+  await expect(page.getByText("Todavía no hay reportes", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Generar mi primer reporte" })).toBeEnabled()
 })
 for (const width of [390, 1440])
   for (const colorScheme of ["light", "dark"] as const)

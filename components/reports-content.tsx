@@ -5,14 +5,13 @@ import * as React from "react"
 
 import { PageHeader } from "@/components/page-header"
 import { GenerateReportDialog } from "@/components/reports/generate-report-dialog"
-import { formatReportMonth } from "@/components/reports/report-helpers"
 import {
+  formatReportMonth,
   groupSnapshotsByMonth,
   selectDefaultSnapshot,
-  type ReportHistoryGroup,
 } from "@/components/reports/report-helpers"
 import { ReportPreviewPanel } from "@/components/reports/report-preview-panel"
-import { ReportsHistoryPanel } from "@/components/reports/reports-history-panel"
+import { ReportSelection } from "@/components/reports/report-selection"
 import styles from "@/components/reports/reports.module.css"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
@@ -101,8 +100,12 @@ export function ReportsContent() {
   const [generationReady, setGenerationReady] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
-  const [reports, setReports] = React.useState<ReportSnapshot[]>([])
-  const [selectedReportId, setSelectedReportId] = React.useState<number | null>(null)
+  const [{ reports, selectedReportId, selectionNotice }, setArchive] = React.useState<{
+    reports: ReportSnapshot[]
+    selectedReportId: number | null
+    selectionNotice?: string
+  }>({ reports: [], selectedReportId: null })
+  const [archiveUnavailable, setArchiveUnavailable] = React.useState(false)
   const [baseCurrency, setBaseCurrency] = React.useState("CRC")
   const [exchangeRates, setExchangeRates] = React.useState<
     Awaited<ReturnType<typeof fetchExchangeRates>>
@@ -112,60 +115,66 @@ export function ReportsContent() {
   const [archiveBusy, setArchiveBusy] = React.useState(false)
   const [isArchiveDialogOpen, setIsArchiveDialogOpen] = React.useState(false)
 
-  const readReports = React.useCallback(() => {
-    return Promise.allSettled([
-      fetchReportSnapshots(),
-      fetchUserSettings(),
-      fetchExchangeRates(),
-    ] as const)
-      .then(([snapshots, profile, rates]) => {
-        if (snapshots.status === "rejected") throw snapshots.reason
-        const snapshotData = snapshots.value
-        setGenerationReview(null)
-        reviewNotice.current?.()
-        reviewNotice.current = null
-        setArchiveReview(null)
-        setReports(snapshotData)
-        const ready = profile.status === "fulfilled" && rates.status === "fulfilled"
-        setGenerationReady(ready)
-        if (profile.status === "fulfilled") setBaseCurrency(profile.value.baseCurrency)
-        if (rates.status === "fulfilled") setExchangeRates(rates.value)
-        if (!ready)
-          setError(
-            "Puedes consultar el historial. Actualiza para verificar perfil y cotizaciones antes de generar otra versión.",
-          )
+  const loadReports = React.useCallback(async () => {
+    try {
+      setLoading(true)
+      setGenerationReady(false)
+      setError(null)
 
-        setSelectedReportId((current) => {
-          if (current !== null && snapshotData.some((report) => report.id === current)) {
-            return current
-          }
+      const [snapshots, profile, rates] = await Promise.allSettled([
+        fetchReportSnapshots(),
+        fetchUserSettings(),
+        fetchExchangeRates(),
+      ] as const)
+      if (snapshots.status === "rejected") throw snapshots.reason
+      const snapshotData = snapshots.value
+      setGenerationReview(null)
+      reviewNotice.current?.()
+      reviewNotice.current = null
+      setArchiveReview(null)
+      setArchiveUnavailable(false)
+      const ready = profile.status === "fulfilled" && rates.status === "fulfilled"
+      setGenerationReady(ready)
+      if (profile.status === "fulfilled") setBaseCurrency(profile.value.baseCurrency)
+      if (rates.status === "fulfilled") setExchangeRates(rates.value)
+      if (!ready)
+        setError(
+          "Puedes consultar el historial. Actualiza para verificar perfil y cotizaciones antes de generar otra versión.",
+        )
 
-          return selectDefaultSnapshot(snapshotData)?.id ?? null
-        })
+      setArchive((current) => {
+        const previous = current.reports.find((report) => report.id === current.selectedReportId)
+        const preserved = snapshotData.find((report) => report.id === current.selectedReportId)
+        const next =
+          preserved ??
+          selectDefaultSnapshot(
+            snapshotData.filter((report) => report.reportMonth === previous?.reportMonth),
+          ) ??
+          selectDefaultSnapshot(snapshotData)
+        return {
+          reports: snapshotData,
+          selectedReportId: next?.id ?? null,
+          selectionNotice:
+            previous && !preserved
+              ? next
+                ? `La versión anterior ya no está disponible. Mostramos ${formatReportMonth(next.reportMonth)}, versión ${next.version}.`
+                : "La versión anterior ya no está disponible. El archivo quedó vacío."
+              : undefined,
+        }
       })
-      .catch((cause) => {
-        setError(messageOf(cause, "No pudimos cargar los reportes. Vuelve a intentar."))
-      })
-      .finally(() => {
-        setLoading(false)
-      })
+    } catch (cause) {
+      setArchiveUnavailable(true)
+      setError(messageOf(cause, "No pudimos cargar los reportes. Vuelve a intentar."))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
-  const loadReports = React.useCallback(() => {
-    setLoading(true)
-    setGenerationReady(false)
-    setError(null)
-    return readReports()
-  }, [readReports])
-
   React.useEffect(() => {
-    void readReports()
-  }, [readReports])
+    void loadReports()
+  }, [loadReports])
 
-  const groupedReports = React.useMemo<ReportHistoryGroup[]>(
-    () => groupSnapshotsByMonth(reports),
-    [reports],
-  )
+  const groupedReports = React.useMemo(() => groupSnapshotsByMonth(reports), [reports])
 
   const selectedReport = React.useMemo(
     () => reports.find((report) => report.id === selectedReportId) ?? null,
@@ -218,8 +227,7 @@ export function ReportsContent() {
 
       const created = await generateReportSnapshot(payload)
       const refreshed = await fetchReportSnapshots()
-      setReports(refreshed)
-      setSelectedReportId(created.id)
+      setArchive({ reports: refreshed, selectedReportId: created.id })
       setIsGenerateOpen(false)
       setConfirmation(
         `Versión ${created.reportMonth} v${created.version} guardada. Puedes consultarla o descargarla.`,
@@ -255,9 +263,17 @@ export function ReportsContent() {
       setArchiveBusy(true)
       await archiveReportSnapshot(selectedReport.id)
       const refreshed = await fetchReportSnapshots()
-      const nextSelected = selectDefaultSnapshot(refreshed)
-      setReports(refreshed)
-      setSelectedReportId(nextSelected?.id ?? null)
+      const nextSelected =
+        selectDefaultSnapshot(
+          refreshed.filter((report) => report.reportMonth === selectedReport.reportMonth),
+        ) ?? selectDefaultSnapshot(refreshed)
+      setArchive({
+        reports: refreshed,
+        selectedReportId: nextSelected?.id ?? null,
+        selectionNotice: nextSelected
+          ? `Mostramos ${formatReportMonth(nextSelected.reportMonth)}, versión ${nextSelected.version}.`
+          : "El archivo quedó vacío.",
+      })
       setIsArchiveDialogOpen(false)
       setConfirmation(
         `Versión ${selectedReport.reportMonth} v${selectedReport.version} archivada. Sus datos históricos se conservan.`,
@@ -285,11 +301,7 @@ export function ReportsContent() {
     <div
       className={`marea-surface min-w-0 space-y-6 rounded-2xl bg-background p-3 sm:p-5 ${styles.page}`}
     >
-      <PageHeader
-        title={<>Reportes</>}
-        description={<>Una perspectiva clara de tus versiones históricas.</>}
-        actionsLabel="Acciones de reportes"
-      >
+      <PageHeader title={<>Reportes</>} actionsLabel="Acciones de reportes">
         <Button
           type="button"
           disabled={!generationReady || loading || generating || !!generationReview}
@@ -302,11 +314,17 @@ export function ReportsContent() {
 
       <Button
         variant="outline"
-        disabled={loading || generating || archiveBusy}
-        onClick={() => void loadReports()}
+        aria-disabled={loading || generating || archiveBusy}
+        className="aria-disabled:opacity-60"
+        onClick={() => {
+          if (!loading && !generating && !archiveBusy) void loadReports()
+        }}
       >
         Actualizar archivo
       </Button>
+      <p role="status" className="sr-only">
+        {selectionNotice}
+      </p>
       {confirmation && (
         <Feedback tone="success" title="Operación confirmada">
           {confirmation}
@@ -330,18 +348,12 @@ export function ReportsContent() {
         </Alert>
       ) : null}
 
-      {loading ? (
-        <div className={styles.layout}>
-          <section className="rounded-2xl border bg-card p-5">
-            <Skeleton className="mb-4 h-5 w-32" />
-            <Skeleton className="h-[38rem] w-full rounded-xl" />
-          </section>
-          <section className="rounded-2xl border bg-card p-5">
-            <Skeleton className="mb-4 h-8 w-72" />
-            <Skeleton className="h-[38rem] w-full rounded-xl" />
-          </section>
+      {loading && reports.length === 0 ? (
+        <div aria-hidden="true" className="space-y-4">
+          <Skeleton className="h-11 w-full max-w-56 rounded-xl" />
+          <Skeleton className="h-96 w-full rounded-xl" />
         </div>
-      ) : error && reports.length === 0 ? (
+      ) : archiveUnavailable && reports.length === 0 ? (
         <p role="status">No se pudo verificar el archivo. Reintenta la consulta.</p>
       ) : reports.length === 0 ? (
         <Empty className="rounded-2xl border border-dashed bg-card p-3 md:p-5">
@@ -355,23 +367,33 @@ export function ReportsContent() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button type="button" className="flex-wrap" onClick={() => setIsGenerateOpen(true)}>
+            <Button
+              type="button"
+              disabled={!generationReady || !!generationReview}
+              className="flex-wrap"
+              onClick={() => setIsGenerateOpen(true)}
+            >
               <Plus className="h-4 w-4" />
               Generar mi primer reporte
             </Button>
           </EmptyContent>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
-          <ReportsHistoryPanel
-            groups={groupedReports}
-            selectedReportId={selectedReportId}
-            loading={loading}
-            onSelect={(report) => {
-              setSelectedReportId(report.id)
-              setComparisonId("")
-            }}
-          />
+        <div className="min-w-0 space-y-5">
+          {selectedReport && (
+            <ReportSelection
+              groups={groupedReports}
+              report={selectedReport}
+              onSelect={(id) => {
+                setArchive((current) => ({
+                  ...current,
+                  selectedReportId: id,
+                  selectionNotice: undefined,
+                }))
+                setComparisonId("")
+              }}
+            />
+          )}
           <div className="min-w-0 space-y-6">
             {selectedReport && (
               <section className="space-y-3" aria-label="Comparación de versiones">
@@ -427,7 +449,7 @@ export function ReportsContent() {
             )}
             <ReportPreviewPanel
               report={selectedReport}
-              archiveBusy={archiveBusy}
+              archiveBusy={archiveBusy || loading}
               onArchive={() => setIsArchiveDialogOpen(true)}
             />
           </div>

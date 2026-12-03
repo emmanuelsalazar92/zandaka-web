@@ -8,7 +8,7 @@ import { Feedback, LoadingState } from "@/components/ui/feedback"
 import { formatCurrency } from "@/lib/currency-formatter"
 import { getReportHtmlUrl, getReportPdfUrl, type ReportSnapshot } from "@/lib/reports-api"
 
-import { formatReportMonth, formatSnapshotTimestamp } from "./report-helpers"
+import { formatReportMonth } from "./report-helpers"
 import styles from "./reports.module.css"
 
 type Props = { report: ReportSnapshot | null; archiveBusy?: boolean; onArchive?: () => void }
@@ -43,49 +43,38 @@ export function ReportPreviewPanel({ report, archiveBusy = false, onArchive }: P
     value === null ? "No disponible" : formatCurrency(value, currency)
   return (
     <section aria-label="Versión histórica seleccionada" className="min-w-0 space-y-5">
-      <div className={styles.hero}>
-        <p className="text-sm">
-          {formatReportMonth(report.reportMonth)} · Versión {report.version} ·{" "}
-          {report.isLatest ? "Más reciente del mes" : "Versión anterior"}
-        </p>
-        <h2 className="mt-3">Tu dinero, en ese momento.</h2>
-        <p className="mt-4 text-sm">Saldo consolidado · {report.baseCurrency}</p>
-        <p className={styles.amount}>{amount(report.consolidatedAmount, report.baseCurrency)}</p>
-        <p className="text-sm">
-          Capturado {formatSnapshotTimestamp(report.generatedAt)} · Costa Rica
-        </p>
-      </div>
-      <div className={styles.context}>
-        Esta versión conserva los saldos capturados al generarse. El mes es una referencia; no
-        acredita cierre contable. Los movimientos posteriores no recalculan este reporte.
-      </div>
-      <dl className={styles.facts}>
-        <div>
-          <dt>Saldo original · CRC</dt>
-          <dd>{amount(report.totalCrc, "CRC")}</dd>
-        </div>
-        <div>
-          <dt>Saldo original · USD</dt>
-          <dd>{amount(report.totalUsd, "USD")}</dd>
-        </div>
-        <div>
-          <dt>Conversión conservada</dt>
-          <dd>
-            {report.exchangeRateUsed === null
-              ? "No disponible"
-              : report.baseCurrency === "CRC"
-                ? `1 USD = ${amount(report.exchangeRateUsed, "CRC")}`
-                : `1 CRC = ${amount(report.exchangeRateUsed, "USD")}`}
-          </dd>
-        </div>
-      </dl>
       <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer font-medium">Trazabilidad y notas</summary>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Saldos al generar el reporte. Mes de referencia.
+        </p>
         <dl className={`${styles.facts} mt-4`}>
           <div>
             <dt>Documento</dt>
             <dd>
-              #{report.id} · v{report.version}
+              {formatReportMonth(report.reportMonth)} · Versión {report.version} · #{report.id}
+            </dd>
+          </div>
+          <div>
+            <dt>Saldo consolidado · {report.baseCurrency}</dt>
+            <dd>{amount(report.consolidatedAmount, report.baseCurrency)}</dd>
+          </div>
+          <div>
+            <dt>Saldo original · CRC</dt>
+            <dd>{amount(report.totalCrc, "CRC")}</dd>
+          </div>
+          <div>
+            <dt>Saldo original · USD</dt>
+            <dd>{amount(report.totalUsd, "USD")}</dd>
+          </div>
+          <div>
+            <dt>Conversión conservada</dt>
+            <dd>
+              {report.exchangeRateUsed === null
+                ? "No disponible"
+                : report.baseCurrency === "CRC"
+                  ? `1 USD = ${amount(report.exchangeRateUsed, "CRC")}`
+                  : `1 CRC = ${amount(report.exchangeRateUsed, "USD")}`}
             </dd>
           </div>
           <div>
@@ -137,17 +126,19 @@ export function ReportPreviewPanel({ report, archiveBusy = false, onArchive }: P
         {preview.loading && <LoadingState>Cargando documento histórico…</LoadingState>}
         {preview.error && (
           <Feedback tone="error" title="Vista del documento no disponible">
-            El resumen histórico sigue disponible. Puedes abrir el informe, descargar el PDF o{" "}
-            <Button variant="outline" onClick={preview.reload}>
-              Reintentar vista
-            </Button>
-            .
+            Puedes consultar los saldos guardados en Trazabilidad y notas, abrir el informe o
+            descargar el PDF.
+            <div className="mt-2">
+              <Button variant="outline" onClick={preview.reload}>
+                Reintentar vista
+              </Button>
+            </div>
           </Feedback>
         )}
         {preview.data && (
           <iframe
             key={url}
-            title={`Reporte histórico, versión ${report.version}`}
+            title={`Reporte de ${formatReportMonth(report.reportMonth)}, versión ${report.version}`}
             sandbox=""
             referrerPolicy="no-referrer"
             srcDoc={preview.data}

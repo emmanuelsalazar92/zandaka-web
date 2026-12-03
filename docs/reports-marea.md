@@ -23,3 +23,11 @@ Se prepararon dos composiciones carta con exactamente la misma fixture en operac
 Verificación: pruebas sintéticas de versiones, comparación, caída del documento, caída de metadatos, aislamiento de scripts y geometría/axe de los controles y el resumen externo en 390/1440 px, claro/oscuro, texto 100/200 %. El documento con sandbox se excluye de axe porque prohíbe su ejecución; esa exclusión no acredita accesibilidad automática de su contenido. Los endpoints de consulta se interceptan y se prohíben escrituras. Formato, lint, tipos, unitarias y build complementan las pruebas de navegador. Evidencia fuera de repositorios en operaciones/ZA-104.
 
 Cambio solo web, staging, commit local sin push ni deploy. Sin nuevas tablas, migraciones, variables ni contratos de API. Una futura entrega debe incluir los requisitos acumulados del bloque, incluida la API con ZA-110 para sus márgenes. Consultar docs/staging.md y la guía de despliegue de la API; este trabajo no acredita una entrega nueva.
+
+## Selección de documentos — ZA-154
+
+En escritorio y móvil, **Mes del reporte** agrupa los meses disponibles por año, del más reciente al más antiguo. Al abrir el archivo o cambiar de mes se muestra la versión más reciente de ese mes. **Versión a consultar** aparece cuando hay varias. La fecha de captura se muestra en hora de Costa Rica y el visor dispone del ancho antes ocupado por el historial. Los saldos guardados se consultan en **Trazabilidad y notas**.
+
+Actualizar el archivo conserva la selección cuando sigue disponible. Si la versión desaparece, elige la última del mismo mes o la última del archivo y anuncia el cambio. Ante un error de actualización se conserva la selección previa.
+
+La prueba de ZA-154 usa 24 meses sintéticos y cubre orden, teclado, foco, cambios de documento, actualización, error y archivo vacío. Se conservan el contrato de lectura del archivo y los endpoints de vista previa y descarga. Este cambio solo requiere Web.
