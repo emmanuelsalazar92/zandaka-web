@@ -31,3 +31,11 @@ En escritorio y móvil, **Mes del reporte** agrupa los meses disponibles por añ
 Actualizar el archivo conserva la selección cuando sigue disponible. Si la versión desaparece, elige la última del mismo mes o la última del archivo y anuncia el cambio. Ante un error de actualización se conserva la selección previa.
 
 La prueba de ZA-154 usa 24 meses sintéticos y cubre orden, teclado, foco, cambios de documento, actualización, error y archivo vacío. Se conservan el contrato de lectura del archivo y los endpoints de vista previa y descarga. Este cambio solo requiere Web.
+
+## Consulta del documento — ZA-155
+
+**Abrir PDF** abre la versión seleccionada en otra pestaña y **Descargar PDF** descarga esa misma versión. Ambos enlaces están junto a los selectores. **Abrir versión HTML** ofrece una alternativa independiente junto a la vista previa. La barra y el principio del documento se ven en el primer pantallazo de escritorio.
+
+La vista previa carga el HTML del snapshot seleccionado con las protecciones del visor existente. El PDF se solicita solo por acción del usuario. La selección, la vista previa y sus reintentos son lecturas. Ante un error del visor, se mantienen las acciones y se puede reintentar el HTML. Trazabilidad, archivado y comparación están después del documento.
+
+La prueba sintética cubre enlaces por versión, descarga, respuesta anterior tardía, error con recuperación y geometría a 390 × 900 y 1440 × 900. El cambio solo requiere Web y reutiliza los endpoints existentes.

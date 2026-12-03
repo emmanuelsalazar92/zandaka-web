@@ -122,9 +122,74 @@ test("failed document keeps essential information and download available", async
   await page.goto("/reports")
   await expect(page.getByText("Vista del documento no disponible", { exact: true })).toBeVisible()
   await expect(page.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Abrir PDF" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Abrir versión HTML" })).toBeVisible()
   await page.getByText("Trazabilidad y notas", { exact: true }).click()
   await expect(page.getByText("Saldo original · CRC", { exact: true })).toBeVisible()
   await expect(page.locator("iframe")).toHaveCount(0)
+})
+
+test("document actions track the selected version through a slow preview and recovery", async ({
+  page,
+}) => {
+  await fixture(page)
+  const pdfRequests: string[] = []
+  page.on("request", (request) => {
+    if (/\/reports\/\d+\/pdf$/.test(new URL(request.url()).pathname))
+      pdfRequests.push(request.url())
+  })
+  let finishSlow = () => {}
+  const slow = new Promise<void>((resolve) => {
+    finishSlow = resolve
+  })
+  let reads = 0
+  await page.route("**/api/reports/2/html", async (route) => {
+    const read = ++reads
+    if (read === 1) await slow
+    if (read === 2) return route.fulfill({ status: 503, json: {} })
+    await route
+      .fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="es"><head><title>Fixture v1</title></head><body><h1>Contenido de versión 1</h1></body></html>',
+      })
+      .catch(() => {})
+  })
+  await page.route("**/api/reports/2/pdf?disposition=attachment", (route) =>
+    route.fulfill({
+      contentType: "application/pdf",
+      headers: { "Content-Disposition": 'attachment; filename="reporte-v1.pdf"' },
+      body: "%PDF-1.7",
+    }),
+  )
+  await page.goto("/reports")
+  const version = page.getByLabel("Versión a consultar", { exact: true })
+  const open = page.getByRole("link", { name: "Abrir PDF" })
+  const download = page.getByRole("link", { name: "Descargar PDF" })
+  const html = page.getByRole("link", { name: "Abrir versión HTML" })
+  await expect(open).toHaveAttribute("href", "/api/reports/1/pdf?disposition=inline")
+  await expect(open).toHaveAttribute("target", "_blank")
+  await version.selectOption("2")
+  await expect.poll(() => reads).toBe(1)
+  await expect(page.getByText("Cargando documento histórico…")).toBeVisible()
+  await expect(open).toHaveAttribute("href", "/api/reports/2/pdf?disposition=inline")
+  await expect(download).toHaveAttribute("href", "/api/reports/2/pdf?disposition=attachment")
+  await expect(html).toHaveAttribute("href", "/api/reports/2/html")
+  await version.selectOption("1")
+  finishSlow()
+  await expect(
+    page.frameLocator("iframe").getByRole("heading", { name: "Detalle conservado" }),
+  ).toBeVisible()
+  await version.selectOption("2")
+  await expect(page.getByText("Vista del documento no disponible", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Reintentar vista" }).click()
+  await expect(
+    page.frameLocator("iframe").getByRole("heading", { name: "Contenido de versión 1" }),
+  ).toBeVisible()
+  expect(pdfRequests).toEqual([])
+  const completedDownload = page.waitForEvent("download")
+  await download.click()
+  expect((await completedDownload).suggestedFilename()).toBe("reporte-v1.pdf")
+  expect(pdfRequests.map((url) => new URL(url).pathname)).toEqual(["/api/reports/2/pdf"])
 })
 test("generation metadata outage leaves the historical archive usable", async ({ page }) => {
   await fixture(page, false, true)
@@ -211,7 +276,7 @@ for (const width of [390, 1440])
       test(`reports ${width} ${colorScheme} ${scale}%: responsive accessible archive`, async ({
         page,
       }, info) => {
-        await page.setViewportSize({ width, height: 1000 })
+        await page.setViewportSize({ width, height: 900 })
         await page.emulateMedia({ colorScheme })
         await fixture(page)
         await page.goto("/reports")
@@ -225,6 +290,19 @@ for (const width of [390, 1440])
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width + 1,
         )
+        if (scale === 100) {
+          const frame = (await page.locator("iframe").boundingBox())!
+          const month = (await page.getByLabel("Mes del reporte").boundingBox())!
+          for (const name of ["Abrir PDF", "Descargar PDF"]) {
+            const action = (await page.getByRole("link", { name }).boundingBox())!
+            expect(action.y + action.height).toBeLessThan(frame.y)
+            if (width === 1440) {
+              expect(action.y + action.height).toBeLessThan(900)
+              expect(Math.abs(action.y + action.height - month.y - month.height)).toBeLessThan(8)
+            }
+          }
+          if (width === 1440) expect(frame.y).toBeLessThan(450)
+        }
         const axe = await new AxeBuilder({ page })
           .exclude("iframe")
           .setLegacyMode()

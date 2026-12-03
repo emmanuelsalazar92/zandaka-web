@@ -303,6 +303,16 @@ export function ReportsContent() {
     >
       <PageHeader title={<>Reportes</>} actionsLabel="Acciones de reportes">
         <Button
+          variant="outline"
+          aria-disabled={loading || generating || archiveBusy}
+          className="aria-disabled:opacity-60"
+          onClick={() => {
+            if (!loading && !generating && !archiveBusy) void loadReports()
+          }}
+        >
+          Actualizar archivo
+        </Button>
+        <Button
           type="button"
           disabled={!generationReady || loading || generating || !!generationReview}
           onClick={() => setIsGenerateOpen(true)}
@@ -312,16 +322,6 @@ export function ReportsContent() {
         </Button>
       </PageHeader>
 
-      <Button
-        variant="outline"
-        aria-disabled={loading || generating || archiveBusy}
-        className="aria-disabled:opacity-60"
-        onClick={() => {
-          if (!loading && !generating && !archiveBusy) void loadReports()
-        }}
-      >
-        Actualizar archivo
-      </Button>
       <p role="status" className="sr-only">
         {selectionNotice}
       </p>
@@ -378,83 +378,76 @@ export function ReportsContent() {
             </Button>
           </EmptyContent>
         </Empty>
-      ) : (
-        <div className="min-w-0 space-y-5">
-          {selectedReport && (
-            <ReportSelection
-              groups={groupedReports}
-              report={selectedReport}
-              onSelect={(id) => {
-                setArchive((current) => ({
-                  ...current,
-                  selectedReportId: id,
-                  selectionNotice: undefined,
-                }))
-                setComparisonId("")
-              }}
-            />
-          )}
-          <div className="min-w-0 space-y-6">
-            {selectedReport && (
-              <section className="space-y-3" aria-label="Comparación de versiones">
-                <label htmlFor="compare-report" className="font-medium">
-                  Comparar con otra versión del mismo mes
-                </label>
-                <select
-                  id="compare-report"
-                  className="min-h-11 w-full rounded-xl border bg-card p-2"
-                  value={comparisonId}
-                  onChange={(event) => setComparisonId(event.target.value)}
-                >
-                  <option value="">Sin comparación</option>
-                  {reports
-                    .filter(
-                      (row) =>
-                        row.reportMonth === selectedReport.reportMonth &&
-                        row.id !== selectedReport.id,
-                    )
-                    .map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {formatReportMonth(row.reportMonth)} · v{row.version} · {row.baseCurrency}
-                      </option>
-                    ))}
-                </select>
-                {reports
-                  .filter(
-                    (row) =>
-                      String(row.id) === comparisonId &&
-                      row.reportMonth === selectedReport.reportMonth &&
-                      row.id !== selectedReport.id,
-                  )
-                  .map((other) => (
-                    <div key={other.id} className={`${styles.context} grid gap-4 sm:grid-cols-2`}>
-                      {[selectedReport, other].map((row) => (
-                        <div key={row.id}>
-                          <h2 className="font-semibold">
-                            Versión {row.version} · #{row.id}
-                          </h2>
-                          <p>Original CRC: {formatCurrency(row.totalCrc, "CRC")}</p>
-                          <p>Original USD: {formatCurrency(row.totalUsd, "USD")}</p>
-                          <p>
-                            Consolidado {row.baseCurrency}:{" "}
-                            {row.consolidatedAmount === null
-                              ? "No disponible"
-                              : formatCurrency(row.consolidatedAmount, row.baseCurrency)}
-                          </p>
-                        </div>
-                      ))}
+      ) : selectedReport ? (
+        <section aria-label="Versión histórica seleccionada" className="min-w-0 space-y-3">
+          <ReportSelection
+            groups={groupedReports}
+            report={selectedReport}
+            onSelect={(id) => {
+              setArchive((current) => ({
+                ...current,
+                selectedReportId: id,
+                selectionNotice: undefined,
+              }))
+              setComparisonId("")
+            }}
+          />
+          <ReportPreviewPanel
+            report={selectedReport}
+            archiveBusy={archiveBusy || loading}
+            onArchive={() => setIsArchiveDialogOpen(true)}
+          />
+          <section className="space-y-3" aria-label="Comparación de versiones">
+            <label htmlFor="compare-report" className="font-medium">
+              Comparar con otra versión del mismo mes
+            </label>
+            <select
+              id="compare-report"
+              className="min-h-11 w-full rounded-xl border bg-card p-2"
+              value={comparisonId}
+              onChange={(event) => setComparisonId(event.target.value)}
+            >
+              <option value="">Sin comparación</option>
+              {reports
+                .filter(
+                  (row) =>
+                    row.reportMonth === selectedReport.reportMonth && row.id !== selectedReport.id,
+                )
+                .map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {formatReportMonth(row.reportMonth)} · v{row.version} · {row.baseCurrency}
+                  </option>
+                ))}
+            </select>
+            {reports
+              .filter(
+                (row) =>
+                  String(row.id) === comparisonId &&
+                  row.reportMonth === selectedReport.reportMonth &&
+                  row.id !== selectedReport.id,
+              )
+              .map((other) => (
+                <div key={other.id} className={`${styles.context} grid gap-4 sm:grid-cols-2`}>
+                  {[selectedReport, other].map((row) => (
+                    <div key={row.id}>
+                      <h2 className="font-semibold">
+                        Versión {row.version} · #{row.id}
+                      </h2>
+                      <p>Original CRC: {formatCurrency(row.totalCrc, "CRC")}</p>
+                      <p>Original USD: {formatCurrency(row.totalUsd, "USD")}</p>
+                      <p>
+                        Consolidado {row.baseCurrency}:{" "}
+                        {row.consolidatedAmount === null
+                          ? "No disponible"
+                          : formatCurrency(row.consolidatedAmount, row.baseCurrency)}
+                      </p>
                     </div>
                   ))}
-              </section>
-            )}
-            <ReportPreviewPanel
-              report={selectedReport}
-              archiveBusy={archiveBusy || loading}
-              onArchive={() => setIsArchiveDialogOpen(true)}
-            />
-          </div>
-        </div>
-      )}
+                </div>
+              ))}
+          </section>
+        </section>
+      ) : null}
 
       <GenerateReportDialog
         open={isGenerateOpen}
