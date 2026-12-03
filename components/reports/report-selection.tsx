@@ -94,7 +94,7 @@ export function ReportSelection({
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Capturado {formatSnapshotTimestamp(report.generatedAt)} · Costa Rica
+        Saldos capturados el {formatSnapshotTimestamp(report.generatedAt)} · Costa Rica
       </p>
     </section>
   )

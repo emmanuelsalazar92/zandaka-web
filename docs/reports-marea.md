@@ -39,3 +39,13 @@ La prueba de ZA-154 usa 24 meses sintéticos y cubre orden, teclado, foco, cambi
 La vista previa carga el HTML del snapshot seleccionado con las protecciones del visor existente. El PDF se solicita solo por acción del usuario. La selección, la vista previa y sus reintentos son lecturas. Ante un error del visor, se mantienen las acciones y se puede reintentar el HTML. Trazabilidad, archivado y comparación están después del documento.
 
 La prueba sintética cubre enlaces por versión, descarga, respuesta anterior tardía, error con recuperación y geometría a 390 × 900 y 1440 × 900. El cambio solo requiere Web y reutiliza los endpoints existentes.
+
+## Acciones secundarias — ZA-156
+
+**Más acciones de reportes** reúne Actualizar archivo, Trazabilidad y notas y Archivar. **Comparar versiones** se ofrece cuando hay otra versión disponible del mismo mes. Cerrar la comparación conserva el documento seleccionado y devuelve el foco al menú. Archivar sigue requiriendo confirmación y el documento anterior deja de estar disponible en el listado principal.
+
+**Generar reporte** permanece en el encabezado. La primera lectura prioriza el documento con sus acciones de apertura, descarga y acceso a la versión HTML. La fecha indica cuándo se capturaron los saldos. La información del snapshot y las reglas conservadas está en Trazabilidad y notas.
+
+Validar localmente con los escenarios de `e2e/reports-marea.spec.ts` y la recuperación de generación en `e2e/operation-feedback.spec.ts`. La prueba de archivo consulta por GET y los escenarios de generación y archivado interceptan las escrituras con datos sintéticos. El despliegue solo requiere la nueva imagen de Web y usa los contratos actuales. Añadir los resultados y las capturas al PR del bloque.
+
+Verificación local de ZA-156. Pasaron 39 pruebas de navegador y las cuatro pruebas de contrato PDF/HTML de API. Se renderizó la plantilla actual con datos sintéticos, tamaño carta de 612 × 792 puntos, y se revisaron los márgenes de ambas páginas. La evidencia reproducible queda en `operaciones/ZA-156` del workspace.

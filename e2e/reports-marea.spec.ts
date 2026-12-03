@@ -2,6 +2,12 @@ import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
 import { installSyntheticAPI } from "./fixtures"
+
+const reportMenu = (page: Page) => page.getByRole("button", { name: "Más acciones de reportes" })
+async function menuAction(page: Page, name: string) {
+  await reportMenu(page).click()
+  await page.getByRole("menuitem", { name, exact: true }).click()
+}
 const snapshot = {
   id: 1,
   user_id: 1,
@@ -77,11 +83,12 @@ test("legacy fractional archive opens without changing stored totals or loading 
     }),
   )
   await page.goto("/reports")
-  const panel = page.getByRole("region", { name: "Versión histórica seleccionada" })
-  await panel.getByText("Trazabilidad y notas", { exact: true }).click()
-  await expect(panel).toContainText("CRC 2 000,12")
-  await expect(panel).toContainText("CRC 1 000,00")
-  await expect(panel.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
+  await menuAction(page, "Trazabilidad y notas")
+  const details = page.getByRole("dialog", { name: "Trazabilidad y notas" })
+  await expect(details).toContainText("CRC 2 000,12")
+  await expect(details).toContainText("CRC 1 000,00")
+  await details.getByRole("button", { name: "Volver al reporte" }).click()
+  await expect(page.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
   await expect(
     page.frameLocator("iframe").getByRole("heading", { name: "Detalle conservado" }),
   ).toBeVisible()
@@ -97,15 +104,20 @@ test("version selection and comparison are read-only and preserve the stored val
   await fixture(page)
   await page.goto("/reports")
   await expect(page.getByLabel("Versión a consultar")).toHaveValue("1")
-  await page.getByLabel("Comparar con otra versión del mismo mes").selectOption("2")
-  await expect(page.getByRole("region", { name: "Comparación de versiones" })).toContainText(
-    "Versión 1",
-  )
+  const actions = reportMenu(page)
+  await actions.focus()
+  await page.keyboard.press("Enter")
+  await page.getByRole("menuitem", { name: "Comparar versiones" }).focus()
+  await page.keyboard.press("Enter")
+  const compare = page.getByRole("dialog", { name: "Comparación de versiones" })
+  await expect(compare.getByLabel("Comparar con otra versión del mismo mes")).toHaveValue("2")
+  await expect(compare.getByRole("option")).toHaveCount(1)
+  await expect(compare).toContainText("Versión 1")
+  await page.keyboard.press("Escape")
+  await expect(actions).toBeFocused()
+  await expect(page.getByLabel("Versión a consultar")).toHaveValue("1")
   await page.getByLabel("Versión a consultar", { exact: true }).selectOption("2")
   const panel = page.getByRole("region", { name: "Versión histórica seleccionada" })
-  await panel.getByText("Trazabilidad y notas", { exact: true }).click()
-  await expect(panel).toContainText("Versión 1")
-  await expect(panel).toContainText("CRC 4 000,00")
   await expect(panel.getByRole("link", { name: "Descargar PDF" })).toHaveAttribute(
     "href",
     "/api/reports/2/pdf?disposition=attachment",
@@ -114,8 +126,12 @@ test("version selection and comparison are read-only and preserve the stored val
     page.frameLocator("iframe").getByRole("heading", { name: "Detalle conservado" }),
   ).toBeVisible()
   expect(await page.locator("body").getAttribute("data-report-script")).toBeNull()
-  await expect(panel).toContainText("#5")
-  await expect(panel).toContainText("#6")
+  await menuAction(page, "Trazabilidad y notas")
+  const details = page.getByRole("dialog", { name: "Trazabilidad y notas" })
+  await expect(details).toContainText("Versión 1")
+  await expect(details).toContainText("CRC 4 000,00")
+  await expect(details).toContainText("#5")
+  await expect(details).toContainText("#6")
 })
 test("failed document keeps essential information and download available", async ({ page }) => {
   await fixture(page, true)
@@ -124,7 +140,7 @@ test("failed document keeps essential information and download available", async
   await expect(page.getByRole("link", { name: "Descargar PDF" })).toBeVisible()
   await expect(page.getByRole("link", { name: "Abrir PDF" })).toBeVisible()
   await expect(page.getByRole("link", { name: "Abrir versión HTML" })).toBeVisible()
-  await page.getByText("Trazabilidad y notas", { exact: true }).click()
+  await menuAction(page, "Trazabilidad y notas")
   await expect(page.getByText("Saldo original · CRC", { exact: true })).toBeVisible()
   await expect(page.locator("iframe")).toHaveCount(0)
 })
@@ -198,6 +214,76 @@ test("generation metadata outage leaves the historical archive usable", async ({
   await expect(page.getByRole("region", { name: "Versión histórica seleccionada" })).toBeVisible()
 })
 
+test("generate and archive only after confirmation and keep the current month", async ({
+  page,
+}) => {
+  await fixture(page)
+  const older = { ...snapshot, id: 2, version: 1, is_latest: 0 }
+  const created = { ...snapshot, id: 3, version: 3 }
+  let current = [snapshot, older]
+  let posts = 0
+  let archives = 0
+  await page.route("**/api/reports?*", (route) => {
+    expect(route.request().method()).toBe("GET")
+    return route.fulfill({ json: current })
+  })
+  await page.route("**/api/reports/generate", (route) => {
+    expect(route.request().method()).toBe("POST")
+    expect(route.request().postDataJSON()).toMatchObject({
+      report_month: "2026-11",
+      rate_mode: "manual",
+      usd_to_crc_rate: 500,
+    })
+    posts++
+    current = [created, { ...snapshot, is_latest: 0 }, older]
+    return route.fulfill({ status: 201, json: { data: created } })
+  })
+  await page.route("**/api/reports/3/archive", (route) => {
+    expect(route.request().method()).toBe("PATCH")
+    archives++
+    current = [snapshot, older]
+    return route.fulfill({ json: { data: { ...created, status: "ARCHIVED" } } })
+  })
+  await page.goto("/reports")
+  const generate = page.getByRole("button", { name: "Generar reporte", exact: true })
+  const version = page.getByLabel("Versión a consultar", { exact: true })
+  const actions = reportMenu(page)
+  await expect(version).toHaveValue("1")
+  await generate.click()
+  const form = page.getByRole("dialog", { name: "Generar reporte" })
+  await form.getByRole("button", { name: "Cancelar", exact: true }).click()
+  await expect(generate).toBeFocused()
+  expect(posts).toBe(0)
+  await generate.click()
+  await form.getByLabel("Origen de la cotización").click()
+  await page.getByRole("option", { name: "Cotización manual de USD a CRC" }).click()
+  await form.getByLabel("Cotización manual de USD a CRC").fill("500")
+  await form.getByRole("button", { name: "Generar reporte", exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await expect(version).toHaveValue("3")
+  expect(posts).toBe(1)
+
+  await menuAction(page, "Archivar")
+  const archive = page.getByRole("alertdialog", { name: "¿Archivar el reporte?" })
+  await expect(archive.getByRole("button", { name: "Cancelar" })).toBeFocused()
+  await archive.getByRole("button", { name: "Cancelar" }).click()
+  await expect(actions).toBeFocused()
+  await expect(version).toHaveValue("3")
+  expect(archives).toBe(0)
+
+  await menuAction(page, "Archivar")
+  await archive.getByRole("button", { name: "Archivar reporte", exact: true }).click()
+  await expect(archive).toHaveCount(0)
+  await expect(version).toHaveValue("1")
+  await expect(page.getByLabel("Mes del reporte")).toHaveValue("2026-11")
+  await expect(page.getByRole("link", { name: "Abrir PDF" })).toHaveAttribute(
+    "href",
+    "/api/reports/1/pdf?disposition=inline",
+  )
+  await expect(actions).toBeFocused()
+  expect(archives).toBe(1)
+})
+
 test("24 months, keyboard selection, archive refresh and selected-version fallback", async ({
   page,
 }) => {
@@ -218,7 +304,6 @@ test("24 months, keyboard selection, archive refresh and selected-version fallba
   await page.goto("/reports")
   const month = page.getByLabel("Mes del reporte", { exact: true })
   const version = page.getByLabel("Versión a consultar", { exact: true })
-  const refresh = page.getByRole("button", { name: "Actualizar archivo" })
   const download = page.getByRole("link", { name: "Descargar PDF" })
   await expect(month).toHaveValue("2026-11")
   await expect(version).toHaveValue("100")
@@ -238,6 +323,9 @@ test("24 months, keyboard selection, archive refresh and selected-version fallba
   await expect(month).toHaveValue("2026-10")
   await expect(month).toBeFocused()
   await expect(version).toHaveCount(0)
+  await reportMenu(page).click()
+  await expect(page.getByRole("menuitem", { name: "Comparar versiones" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
   await month.selectOption("2024-12")
   await expect(download).toHaveAttribute("href", "/api/reports/123/pdf?disposition=attachment")
   await month.selectOption("2026-11")
@@ -248,25 +336,25 @@ test("24 months, keyboard selection, archive refresh and selected-version fallba
   await expect(version).toBeFocused()
   await expect(download).toHaveAttribute("href", "/api/reports/2/pdf?disposition=attachment")
 
-  await refresh.click()
+  await menuAction(page, "Actualizar archivo")
   await expect.poll(() => listReads).toBe(2)
-  await expect(refresh).toBeEnabled()
+  await expect(page.getByText("Consultando archivo de reportes…")).toHaveCount(0)
   await expect(version).toHaveValue("2")
-  await expect(refresh).toBeFocused()
+  await expect(reportMenu(page)).toBeFocused()
   listing = months
-  await refresh.click()
+  await menuAction(page, "Actualizar archivo")
   await expect(
     page.getByRole("status").filter({ hasText: "La versión anterior ya no está disponible" }),
   ).toContainText("versión 2")
   await expect(version).toHaveCount(0)
   await expect(download).toHaveAttribute("href", "/api/reports/100/pdf?disposition=attachment")
   fails = true
-  await refresh.click()
+  await menuAction(page, "Actualizar archivo")
   await expect(page.getByRole("alert").filter({ hasText: "Consulta de reportes" })).toBeVisible()
   await expect(month).toHaveValue("2026-11")
   fails = false
   listing = []
-  await refresh.click()
+  await menuAction(page, "Actualizar archivo")
   await expect(page.getByText("Todavía no hay reportes", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Generar mi primer reporte" })).toBeEnabled()
 })
