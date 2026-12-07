@@ -112,50 +112,55 @@ export function ReportsContent() {
   const [archiveBusy, setArchiveBusy] = React.useState(false)
   const [isArchiveDialogOpen, setIsArchiveDialogOpen] = React.useState(false)
 
-  const loadReports = React.useCallback(async () => {
-    try {
-      setLoading(true)
-      setGenerationReady(false)
-      setError(null)
+  const readReports = React.useCallback(() => {
+    return Promise.allSettled([
+      fetchReportSnapshots(),
+      fetchUserSettings(),
+      fetchExchangeRates(),
+    ] as const)
+      .then(([snapshots, profile, rates]) => {
+        if (snapshots.status === "rejected") throw snapshots.reason
+        const snapshotData = snapshots.value
+        setGenerationReview(null)
+        reviewNotice.current?.()
+        reviewNotice.current = null
+        setArchiveReview(null)
+        setReports(snapshotData)
+        const ready = profile.status === "fulfilled" && rates.status === "fulfilled"
+        setGenerationReady(ready)
+        if (profile.status === "fulfilled") setBaseCurrency(profile.value.baseCurrency)
+        if (rates.status === "fulfilled") setExchangeRates(rates.value)
+        if (!ready)
+          setError(
+            "Puedes consultar el historial. Actualiza para verificar perfil y cotizaciones antes de generar otra versión.",
+          )
 
-      const [snapshots, profile, rates] = await Promise.allSettled([
-        fetchReportSnapshots(),
-        fetchUserSettings(),
-        fetchExchangeRates(),
-      ] as const)
-      if (snapshots.status === "rejected") throw snapshots.reason
-      const snapshotData = snapshots.value
-      setGenerationReview(null)
-      reviewNotice.current?.()
-      reviewNotice.current = null
-      setArchiveReview(null)
-      setReports(snapshotData)
-      const ready = profile.status === "fulfilled" && rates.status === "fulfilled"
-      setGenerationReady(ready)
-      if (profile.status === "fulfilled") setBaseCurrency(profile.value.baseCurrency)
-      if (rates.status === "fulfilled") setExchangeRates(rates.value)
-      if (!ready)
-        setError(
-          "Puedes consultar el historial. Actualiza para verificar perfil y cotizaciones antes de generar otra versión.",
-        )
+        setSelectedReportId((current) => {
+          if (current !== null && snapshotData.some((report) => report.id === current)) {
+            return current
+          }
 
-      setSelectedReportId((current) => {
-        if (current !== null && snapshotData.some((report) => report.id === current)) {
-          return current
-        }
-
-        return selectDefaultSnapshot(snapshotData)?.id ?? null
+          return selectDefaultSnapshot(snapshotData)?.id ?? null
+        })
       })
-    } catch (cause) {
-      setError(messageOf(cause, "No pudimos cargar los reportes. Vuelve a intentar."))
-    } finally {
-      setLoading(false)
-    }
+      .catch((cause) => {
+        setError(messageOf(cause, "No pudimos cargar los reportes. Vuelve a intentar."))
+      })
+      .finally(() => {
+        setLoading(false)
+      })
   }, [])
 
+  const loadReports = React.useCallback(() => {
+    setLoading(true)
+    setGenerationReady(false)
+    setError(null)
+    return readReports()
+  }, [readReports])
+
   React.useEffect(() => {
-    void loadReports()
-  }, [loadReports])
+    void readReports()
+  }, [readReports])
 
   const groupedReports = React.useMemo<ReportHistoryGroup[]>(
     () => groupSnapshotsByMonth(reports),

@@ -91,6 +91,7 @@ export function MovementComposer({
     for (const id of new Set(lines.map((l) => l.accountId).filter(Boolean))) void load(id)
   }, [lines, load])
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Resolve the recent destination once against the confirmed envelope catalog. The editable draft then owns the result.
     setLines((previous) => {
       let changed = false
       const next = previous.map((line) => {

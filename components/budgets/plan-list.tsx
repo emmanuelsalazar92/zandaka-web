@@ -25,16 +25,20 @@ export const planMonth = (value: string) =>
     new Date(`${value}-01T12:00:00Z`),
   )
 export function BudgetPlansList() {
-  const [plans, setPlans] = React.useState<SavedBudgetPlan[]>([]),
-    [page, setPage] = React.useState(1),
-    [pages, setPages] = React.useState(1),
-    [busy, setBusy] = React.useState(true),
-    [error, setError] = React.useState<string | null>(null),
+  const [page, setPage] = React.useState(1),
     [reload, setReload] = React.useState(0)
+  const request = `${page}:${reload}`
+  const [result, setResult] = React.useState<{
+    request: string
+    plans: SavedBudgetPlan[]
+    pages: number
+    error?: string
+  }>()
+  const current = result?.request === request ? result : undefined
+  const { plans = [], pages = 1, error } = current ?? {}
+  const busy = !current
   React.useEffect(() => {
     const controller = new AbortController()
-    setBusy(true)
-    setError(null)
     void planRequest<{ items: unknown[]; totalPages: number }>(
       `?page=${page}`,
       "GET",
@@ -48,22 +52,24 @@ export function BudgetPlansList() {
           result.totalPages < 0
         )
           throw new Error()
-        setPlans(result.items.map((item) => parseSavedPlan(item)))
-        setPages(Math.max(1, result.totalPages))
+        const plans = result.items.map((item) => parseSavedPlan(item))
+        if (!controller.signal.aborted)
+          setResult({ request, plans, pages: Math.max(1, result.totalPages) })
       })
       .catch((cause) => {
         if (!controller.signal.aborted)
-          setError(
-            cause instanceof PlanApiError
-              ? cause.message
-              : "No pudimos consultar los presupuestos.",
-          )
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false)
+          setResult({
+            request,
+            plans: [],
+            pages: 1,
+            error:
+              cause instanceof PlanApiError
+                ? cause.message
+                : "No pudimos consultar los presupuestos.",
+          })
       })
     return () => controller.abort()
-  }, [page, reload])
+  }, [page, request])
   return (
     <div className={`marea-surface ${styles.page}`}>
       <PageHeader

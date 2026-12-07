@@ -75,27 +75,33 @@ export function BudgetsContent() {
   const [deleteTarget, setDeleteTarget] = React.useState<Budget | null>(null)
   const [isDeleting, setIsDeleting] = React.useState(false)
 
-  const loadBudgets = React.useCallback(async () => {
-    try {
-      setIsLoading(true)
-      setError(null)
-      const nextBudgets = await fetchBudgets()
-      setBudgets(nextBudgets)
-    } catch (loadError) {
-      const message =
-        loadError instanceof Error
-          ? loadError.message
-          : "No pudimos cargar los presupuestos. Vuelve a intentar."
-      setError(message)
-      setBudgets([])
-    } finally {
-      setIsLoading(false)
-    }
+  const readBudgets = React.useCallback(() => {
+    return fetchBudgets()
+      .then((nextBudgets) => {
+        setBudgets(nextBudgets)
+      })
+      .catch((loadError) => {
+        const message =
+          loadError instanceof Error
+            ? loadError.message
+            : "No pudimos cargar los presupuestos. Vuelve a intentar."
+        setError(message)
+        setBudgets([])
+      })
+      .finally(() => {
+        setIsLoading(false)
+      })
   }, [])
 
+  const loadBudgets = React.useCallback(() => {
+    setIsLoading(true)
+    setError(null)
+    return readBudgets()
+  }, [readBudgets])
+
   React.useEffect(() => {
-    loadBudgets()
-  }, [loadBudgets])
+    readBudgets()
+  }, [readBudgets])
 
   const currencies = Array.from(new Set(budgets.map((budget) => budget.currency))).sort()
   const filteredBudgets = budgets
