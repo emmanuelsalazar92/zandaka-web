@@ -4,11 +4,12 @@ import * as React from "react"
 
 import { fetchDashboardPeriod, type DashboardPeriod } from "@/lib/dashboard-api"
 
-export function useDashboardPeriod(month: string) {
+export function useDashboardPeriod(month: string | null) {
   const [attempt, setAttempt] = React.useState(0)
   const key = `${month}:${attempt}`
   const [result, setResult] = React.useState<{ key: string; data: DashboardPeriod } | null>(null)
   React.useEffect(() => {
+    if (month === null) return
     let active = true
     const controller = new AbortController()
     void fetchDashboardPeriod(month, controller.signal)

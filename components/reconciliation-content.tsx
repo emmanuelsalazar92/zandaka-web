@@ -37,6 +37,7 @@ export function ReconciliationContent() {
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const id = dashboardAccountId(params.get("accountId"))
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Apply the initial browser deep link without overriding an account later picked by the user.
     if (["dashboard", "account-context"].includes(params.get("source") ?? "") && id) setAccount(id)
   }, [])
   const [notice, setNotice] = React.useState<{ title: string; description: string } | null>(null)

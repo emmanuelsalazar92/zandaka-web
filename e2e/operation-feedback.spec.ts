@@ -1,6 +1,40 @@
 import { expect, test } from "@playwright/test"
 
 import { installSyntheticAPI } from "./fixtures"
+
+test("legacy budget waits for payroll for the current gross salary", async ({ page }) => {
+  await installSyntheticAPI(page)
+  let release = () => {}
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let lastAmount = 0
+  await page.route("**/api/payroll/calculate-net-salary", async (route) => {
+    const { gross_salary: salary } = route.request().postDataJSON() as { gross_salary: number }
+    lastAmount = salary
+    if (salary === 1200) await delayed
+    await route.fulfill({
+      json: {
+        gross_salary: salary,
+        ccss_worker_rate: 0.1,
+        ccss_worker_amount: salary * 0.1,
+        net_salary: salary * 0.9,
+      },
+    })
+  })
+  await page.goto("/budgets/legacy")
+  await page.getByRole("button", { name: "Nuevo presupuesto", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Nuevo presupuesto" })
+  const salary = dialog.getByRole("spinbutton", { name: "Ingreso original" })
+  const submit = dialog.getByRole("button", { name: "Crear presupuesto", exact: true })
+  await salary.fill("1000")
+  await expect(submit).toBeEnabled()
+  await salary.fill("1200")
+  await expect(submit).toBeDisabled()
+  await expect.poll(() => lastAmount).toBe(1200)
+  release()
+  await expect(submit).toBeEnabled()
+})
 for (const path of [
   "/",
   "/transactions",

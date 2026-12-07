@@ -77,14 +77,21 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
   const [state, setState] = React.useState<BudgetCreationState>(createDefaultState)
   const [error, setError] = React.useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
-  const [payrollLoading, setPayrollLoading] = React.useState(false)
-  const [payrollError, setPayrollError] = React.useState<string | null>(null)
-  const [payrollPreview, setPayrollPreview] = React.useState<Awaited<
-    ReturnType<typeof calculateNetSalary>
-  > | null>(null)
+  const [payrollRevision, revisePayroll] = React.useReducer((revision: number) => revision + 1, 0)
+  const [payrollResult, setPayrollResult] = React.useState<{
+    key: string
+    preview?: Awaited<ReturnType<typeof calculateNetSalary>>
+    error?: string
+  } | null>(null)
 
   const updateState = React.useCallback((patch: Partial<BudgetCreationState>) => {
     setState((current) => ({ ...current, ...patch }))
+    if (
+      patch.currency !== undefined ||
+      patch.month !== undefined ||
+      patch.grossSalaryInput !== undefined
+    )
+      revisePayroll()
   }, [])
 
   const grossSalary = tryDecimalInput(state.grossSalaryInput, state.currency)
@@ -94,6 +101,14 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
     !state.fxEnabled || (Number.isFinite(fxAmount) && !Number.isNaN(fxAmount) && fxAmount >= 0)
   const periodDate = state.month ? `${state.month}-01` : ""
   const payrollAvailable = state.currency === "CRC"
+  const payrollKey =
+    open && payrollAvailable && isGrossSalaryValid && periodDate
+      ? `${periodDate}/${grossSalary}/${payrollRevision}`
+      : null
+  const currentPayroll = payrollResult?.key === payrollKey ? payrollResult : null
+  const payrollPreview = currentPayroll?.preview ?? null
+  const payrollError = currentPayroll?.error ?? null
+  const payrollLoading = payrollKey !== null && currentPayroll === null
   const payrollRulesLabel = payrollAvailable && state.month ? `CR ${state.month.slice(0, 4)}` : null
   const automaticDeductionsSelected = state.ccssEnabled || state.taxEnabled
   const adjustedIncome = calculateBudgetIncomeAdjustments({
@@ -123,9 +138,7 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
   const resetState = React.useCallback(() => {
     setState(createDefaultState())
     setError(null)
-    setPayrollLoading(false)
-    setPayrollError(null)
-    setPayrollPreview(null)
+    setPayrollResult(null)
   }, [])
 
   const handleOpenChange = React.useCallback(
@@ -139,53 +152,27 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
   )
 
   React.useEffect(() => {
-    if (payrollAvailable) return
-
-    setState((current) =>
-      current.ccssEnabled || current.taxEnabled
-        ? { ...current, ccssEnabled: false, taxEnabled: false }
-        : current,
-    )
-    setPayrollLoading(false)
-    setPayrollError(null)
-    setPayrollPreview(null)
-  }, [payrollAvailable])
-
-  React.useEffect(() => {
-    if (!open) return
-
-    if (!payrollAvailable || !isGrossSalaryValid || !periodDate) {
-      setPayrollLoading(false)
-      setPayrollError(null)
-      setPayrollPreview(null)
-      return
-    }
+    if (payrollKey === null) return
 
     let cancelled = false
     const timeoutId = window.setTimeout(() => {
-      setPayrollLoading(true)
-      setPayrollError(null)
-
       void calculateNetSalary({
         grossSalary,
         periodDate,
       })
         .then((result) => {
           if (cancelled) return
-          setPayrollPreview(result)
+          setPayrollResult({ key: payrollKey, preview: result })
         })
         .catch((cause) => {
           if (cancelled) return
-          setPayrollPreview(null)
-          setPayrollError(
-            cause instanceof Error
-              ? cause.message
-              : "No pudimos cargar el cálculo de nómina. Vuelve a intentar.",
-          )
-        })
-        .finally(() => {
-          if (cancelled) return
-          setPayrollLoading(false)
+          setPayrollResult({
+            key: payrollKey,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "No pudimos cargar el cálculo de nómina. Vuelve a intentar.",
+          })
         })
     }, 250)
 
@@ -193,7 +180,7 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
       cancelled = true
       window.clearTimeout(timeoutId)
     }
-  }, [open, payrollAvailable, isGrossSalaryValid, grossSalary, periodDate])
+  }, [payrollKey, grossSalary, periodDate])
 
   const handleSubmit = async () => {
     if (!state.month || !state.currency || !isGrossSalaryValid) {
@@ -290,7 +277,11 @@ export function NewBudgetDialog({ open, onOpenChange }: NewBudgetDialogProps) {
             setError(null)
           }}
           onCurrencyChange={(value) => {
-            updateState({ currency: value })
+            updateState(
+              value === "CRC"
+                ? { currency: value }
+                : { currency: value, ccssEnabled: false, taxEnabled: false },
+            )
             setError(null)
           }}
           onGrossSalaryChange={(value) => {

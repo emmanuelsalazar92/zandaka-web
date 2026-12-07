@@ -127,7 +127,7 @@ export default function ImportTransactionsPage() {
   const [bankFormat, setBankFormat] = React.useState<BankFormat>("grupo-mutual")
   const [bacCurrency, setBacCurrency] = React.useState<CurrencyCode>("CRC")
   const [rawData, setRawData] = React.useState("")
-  const [transactions, setTransactions] = React.useState<ParsedTransaction[]>([])
+  const [draftTransactions, setTransactions] = React.useState<ParsedTransaction[]>([])
   const [isProcessed, setIsProcessed] = React.useState(false)
   const usage = useUsageTask("import", isProcessed)
   const [isImporting, setIsImporting] = React.useState(false)
@@ -147,6 +147,26 @@ export default function ImportTransactionsPage() {
   const activeAccounts = React.useMemo(
     () => accounts.filter((account) => account.active),
     [accounts],
+  )
+  const syncTransactionStatuses = React.useCallback(
+    (rows: ParsedTransaction[]): ParsedTransaction[] =>
+      rows.map((row) => {
+        if (row.status === "error") return row
+
+        const validationError = getImportRowValidationError(row, activeAccounts, envelopesByAccount)
+
+        return {
+          ...row,
+          status: validationError ? ("warning" as const) : ("valid" as const),
+          statusMessage: validationError ?? undefined,
+        }
+      }),
+    [activeAccounts, envelopesByAccount],
+  )
+
+  const transactions = React.useMemo(
+    () => syncTransactionStatuses(draftTransactions),
+    [draftTransactions, syncTransactionStatuses],
   )
   const importCandidates = React.useMemo(
     () =>
@@ -247,26 +267,6 @@ export default function ImportTransactionsPage() {
     [envelopesByAccount, envelopesLoading],
   )
 
-  const syncTransactionStatuses = React.useCallback(
-    (rows: ParsedTransaction[]): ParsedTransaction[] =>
-      rows.map((row) => {
-        if (row.status === "error") return row
-
-        const validationError = getImportRowValidationError(row, activeAccounts, envelopesByAccount)
-
-        return {
-          ...row,
-          status: validationError ? ("warning" as const) : ("valid" as const),
-          statusMessage: validationError ?? undefined,
-        }
-      }),
-    [activeAccounts, envelopesByAccount],
-  )
-
-  React.useEffect(() => {
-    setTransactions((prev) => syncTransactionStatuses(prev))
-  }, [syncTransactionStatuses])
-
   const handleProcess = () => {
     if (!rawData.trim()) return
 
@@ -289,7 +289,7 @@ export default function ImportTransactionsPage() {
     setSelected(new Set())
     setReviewed(new Set())
     setConfirmation(false)
-    setTransactions(syncTransactionStatuses(withRules))
+    setTransactions(withRules)
     setIsProcessed(true)
     setImportError(null)
   }

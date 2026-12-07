@@ -29,13 +29,15 @@ for (const width of [360, 390, 768, 1440]) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" })
       await installSyntheticAPI(page)
       const runtimeErrors: string[] = []
-      page.on("pageerror", (error) => runtimeErrors.push(error.message))
+      page.on("pageerror", (error) =>
+        runtimeErrors.push(`${new URL(page.url()).pathname}: ${error.message}`),
+      )
       page.on("console", (message) => {
         if (
           /^(error|warning)$/.test(message.type()) &&
           /hydrat|react error #(?:418|423|425)/i.test(message.text())
         )
-          runtimeErrors.push(message.text())
+          runtimeErrors.push(`${new URL(page.url()).pathname}: ${message.text()}`)
       })
       const evidence: unknown[] = []
       for (const route of routes) {

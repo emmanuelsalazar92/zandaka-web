@@ -166,6 +166,7 @@ export function TransferComposer({
     mountedRef.current = true
     try {
       const saved = readPendingTransfer(userId)
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the actual pending receipt and its draft from browser storage before enabling a new transfer.
       setPending(saved)
       if (saved) requestAnimationFrame(() => titleRef.current?.focus())
       if (saved)

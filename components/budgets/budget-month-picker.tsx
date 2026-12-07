@@ -47,15 +47,10 @@ export function BudgetMonthPicker({
 }: BudgetMonthPickerProps) {
   const currentDate = new Date()
   const currentYear = currentDate.getFullYear()
-  const initialParts = value ? value.split("-") : []
-  const [year, setYear] = React.useState(initialParts[0] ?? "")
-  const [month, setMonth] = React.useState(initialParts[1] ?? "")
-
-  React.useEffect(() => {
-    const nextParts = value ? value.split("-") : []
-    setYear(nextParts[0] ?? "")
-    setMonth(nextParts[1] ?? "")
-  }, [value])
+  const [valueYear = "", valueMonth = ""] = value.split("-")
+  const [draft, setDraft] = React.useState({ value, year: valueYear, month: valueMonth })
+  if (draft.value !== value) setDraft({ value, year: valueYear, month: valueMonth })
+  const { year, month } = draft.value === value ? draft : { year: valueYear, month: valueMonth }
 
   const years = React.useMemo(
     () => Array.from({ length: 11 }, (_, index) => `${currentYear + 5 - index}`),
@@ -95,7 +90,7 @@ export function BudgetMonthPicker({
             <Select
               value={year || undefined}
               onValueChange={(nextYear) => {
-                setYear(nextYear)
+                setDraft({ value, year: nextYear, month })
                 applySelection(nextYear, month)
               }}
             >
@@ -116,7 +111,7 @@ export function BudgetMonthPicker({
             <Select
               value={month || undefined}
               onValueChange={(nextMonth) => {
-                setMonth(nextMonth)
+                setDraft({ value, year, month: nextMonth })
                 applySelection(year, nextMonth)
               }}
             >
@@ -140,8 +135,7 @@ export function BudgetMonthPicker({
               variant="ghost"
               className="w-full"
               onClick={() => {
-                setYear("")
-                setMonth("")
+                setDraft({ value, year: "", month: "" })
                 onChange("")
               }}
             >

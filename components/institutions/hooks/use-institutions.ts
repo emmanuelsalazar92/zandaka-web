@@ -28,7 +28,7 @@ const getApiErrorMessage = (payload: unknown, fallback: string) =>
 
 export function useInstitutions() {
   const [institutions, setInstitutions] = React.useState<InstitutionUi[]>([])
-  const [loading, setLoading] = React.useState(false)
+  const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
   const [isEditOpen, setIsEditOpen] = React.useState(false)
@@ -45,54 +45,58 @@ export function useInstitutions() {
     activeAccountsCount,
   })
 
-  const fetchInstitutions = React.useCallback(async () => {
-    try {
-      setLoading(true)
-      setError(null)
+  const readInstitutions = React.useCallback(() => {
+    return Promise.all([
+      fetch(API_BASE_URL, {
+        headers: { Accept: "application/json" },
+      }),
+      fetch(ACCOUNT_BALANCES_URL, {
+        headers: { Accept: "application/json" },
+      }),
+    ])
+      .then(async ([institutionRes, accountBalancesRes]) => {
+        if (!institutionRes.ok || !accountBalancesRes.ok) {
+          throw new Error("No pudimos cargar las instituciones. Vuelve a intentar.")
+        }
 
-      const [institutionRes, accountBalancesRes] = await Promise.all([
-        fetch(API_BASE_URL, {
-          headers: { Accept: "application/json" },
-        }),
-        fetch(ACCOUNT_BALANCES_URL, {
-          headers: { Accept: "application/json" },
-        }),
-      ])
+        const institutionsData = (await institutionRes.json()) as ApiInstitution[]
+        const accountBalancesData = (await accountBalancesRes.json()) as ApiAccountBalance[]
+        const activeAccountsByInstitution = accountBalancesData.reduce<Record<number, number>>(
+          (counts, account) => {
+            if (account.is_active === 1) {
+              counts[account.institution_id] = (counts[account.institution_id] || 0) + 1
+            }
 
-      if (!institutionRes.ok || !accountBalancesRes.ok) {
-        throw new Error("No pudimos cargar las instituciones. Vuelve a intentar.")
-      }
+            return counts
+          },
+          {},
+        )
 
-      const institutionsData = (await institutionRes.json()) as ApiInstitution[]
-      const accountBalancesData = (await accountBalancesRes.json()) as ApiAccountBalance[]
-      const activeAccountsByInstitution = accountBalancesData.reduce<Record<number, number>>(
-        (counts, account) => {
-          if (account.is_active === 1) {
-            counts[account.institution_id] = (counts[account.institution_id] || 0) + 1
-          }
-
-          return counts
-        },
-        {},
-      )
-
-      setInstitutions(
-        institutionsData.map((institution) =>
-          mapInstitution(institution, activeAccountsByInstitution[institution.id] || 0),
-        ),
-      )
-    } catch (e) {
-      const message =
-        e instanceof Error ? e.message : "No pudimos cargar las instituciones. Vuelve a intentar."
-      setError(message)
-    } finally {
-      setLoading(false)
-    }
+        setInstitutions(
+          institutionsData.map((institution) =>
+            mapInstitution(institution, activeAccountsByInstitution[institution.id] || 0),
+          ),
+        )
+      })
+      .catch((e) => {
+        const message =
+          e instanceof Error ? e.message : "No pudimos cargar las instituciones. Vuelve a intentar."
+        setError(message)
+      })
+      .finally(() => {
+        setLoading(false)
+      })
   }, [])
 
+  const fetchInstitutions = React.useCallback(() => {
+    setLoading(true)
+    setError(null)
+    return readInstitutions()
+  }, [readInstitutions])
+
   React.useEffect(() => {
-    fetchInstitutions()
-  }, [fetchInstitutions])
+    readInstitutions()
+  }, [readInstitutions])
 
   const handleCreate = async () => {
     try {

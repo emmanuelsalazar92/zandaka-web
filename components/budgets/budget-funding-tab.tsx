@@ -266,6 +266,7 @@ export function BudgetFundingTab({
   }, [budget.id, budget.status, initializeFundingState])
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The funding read synchronizes with saved budget status before exposing the allocation controls.
     loadFundingWorkspace()
   }, [loadFundingWorkspace])
 

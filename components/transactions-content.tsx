@@ -79,6 +79,7 @@ export function TransactionsContent() {
   const [hasPendingTransfer, setHasPendingTransfer] = React.useState(false)
   const [accountsReload, setAccountsReload] = React.useState(0)
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The pending-transfer receipt is stored in this browser session and is read after hydration.
     setHasPendingTransfer(pendingTransferExists(1))
   }, [])
   const [createLoading, setCreateLoading] = React.useState(false)
@@ -121,6 +122,7 @@ export function TransactionsContent() {
       dashboardHistoryFilters(params) ??
       accountContextHistoryFilters(params)
     if (initial) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Apply history deep-link filters once after hydration before the user edits them.
       setDraftFilters(initial)
       setFilters(initial)
       setFromReconciliation(params.get("source") === "reconciliation")
@@ -275,6 +277,7 @@ export function TransactionsContent() {
   )
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Invalidate account and envelope choices together when the remote account catalog changes.
     setFormData((prev) => {
       const nextLines = prev.lines.map((line) => {
         const isValid = activeAccounts.some((account) => account.id.toString() === line.accountId)
@@ -301,6 +304,7 @@ export function TransactionsContent() {
 
   React.useEffect(() => {
     if (draftFilters.accountId && draftFilters.accountId !== "ALL") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Start the dependent envelope read for the selected account and mark the filter options as loading.
       void fetchEnvelopes(draftFilters.accountId)
     }
   }, [draftFilters.accountId, fetchEnvelopes])
@@ -311,6 +315,7 @@ export function TransactionsContent() {
       !transactionsError &&
       currentPage > Math.max(transactionsMeta.totalPages, 1)
     )
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Correct a page that the confirmed server total no longer includes, without changing the query while it is loading.
       setCurrentPage(Math.max(transactionsMeta.totalPages, 1))
   }, [transactionsLoading, transactionsError, currentPage, transactionsMeta.totalPages])
 

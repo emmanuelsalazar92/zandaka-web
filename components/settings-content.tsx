@@ -125,54 +125,60 @@ export function SettingsContent() {
   const [testResult, setTestResult] = React.useState<AutoAssignmentRuleTestResult | null>(null)
   const [testingRules, setTestingRules] = React.useState(false)
 
-  const loadAll = React.useCallback(async () => {
-    try {
-      setLoading(true)
-      setError(null)
-      const results = await Promise.allSettled([
-        fetchUserSettings(),
-        fetchAccounts(),
-        fetchAutoAssignmentRules(),
-      ] as const)
-      const [profileData, accountData, ruleData] = results
-      if (profileData.status === "fulfilled") {
-        setProfileFeedback((current) => (current?.error ? null : current))
-        reviewNotice.current?.()
-        reviewNotice.current = null
-        setProfile(profileData.value)
-        if (!profileDirty.current)
-          setProfileForm({
-            name: profileData.value.name,
-            baseCurrency: profileData.value.baseCurrency,
-          })
-      }
-      if (accountData.status === "fulfilled") setAccounts(accountData.value)
-      if (ruleData.status === "fulfilled") {
-        setRuleReview(false)
-        testRevision.current++
-        setTestResult(null)
-        setRules(ruleData.value)
-      }
-      setLoadErrors({
-        profile: profileData.status === "rejected",
-        accounts: accountData.status === "rejected",
-        rules: ruleData.status === "rejected",
+  const readSettings = React.useCallback(() => {
+    return Promise.allSettled([
+      fetchUserSettings(),
+      fetchAccounts(),
+      fetchAutoAssignmentRules(),
+    ] as const)
+      .then((results) => {
+        const [profileData, accountData, ruleData] = results
+        if (profileData.status === "fulfilled") {
+          setProfileFeedback((current) => (current?.error ? null : current))
+          reviewNotice.current?.()
+          reviewNotice.current = null
+          setProfile(profileData.value)
+          if (!profileDirty.current)
+            setProfileForm({
+              name: profileData.value.name,
+              baseCurrency: profileData.value.baseCurrency,
+            })
+        }
+        if (accountData.status === "fulfilled") setAccounts(accountData.value)
+        if (ruleData.status === "fulfilled") {
+          setRuleReview(false)
+          testRevision.current++
+          setTestResult(null)
+          setRules(ruleData.value)
+        }
+        setLoadErrors({
+          profile: profileData.status === "rejected",
+          accounts: accountData.status === "rejected",
+          rules: ruleData.status === "rejected",
+        })
+        if (results.some((result) => result.status === "rejected"))
+          setError(
+            "Algunas secciones no están disponibles. Puedes seguir usando las demás; tus borradores se conservan.",
+          )
       })
-      if (results.some((result) => result.status === "rejected"))
-        setError(
-          "Algunas secciones no están disponibles. Puedes seguir usando las demás; tus borradores se conservan.",
-        )
-    } catch (cause) {
-      setError(messageOf(cause, "No pudimos cargar los ajustes. Vuelve a intentar."))
-    } finally {
-      setLoading(false)
-      setReady(true)
-    }
+      .catch((cause) => {
+        setError(messageOf(cause, "No pudimos cargar los ajustes. Vuelve a intentar."))
+      })
+      .finally(() => {
+        setLoading(false)
+        setReady(true)
+      })
   }, [])
 
+  const loadAll = React.useCallback(() => {
+    setLoading(true)
+    setError(null)
+    return readSettings()
+  }, [readSettings])
+
   React.useEffect(() => {
-    void loadAll()
-  }, [loadAll])
+    void readSettings()
+  }, [readSettings])
 
   const ensureEnvelopesLoaded = async (accountId: number) => {
     if (envelopesByAccount[accountId]) return

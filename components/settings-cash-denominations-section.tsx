@@ -117,6 +117,7 @@ export function SettingsCashDenominationsSection({
   }, [])
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The selected currency is the read identity. Mark the previous denominations as loading to prevent editing the wrong currency.
     void loadDenominations(selectedCurrency)
   }, [loadDenominations, selectedCurrency])
 

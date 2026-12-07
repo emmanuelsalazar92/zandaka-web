@@ -224,11 +224,13 @@ export function SettingsPayrollRulesSection() {
   )
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The initial payroll catalog read sets loading before the dependent effective-date read starts.
     void loadRules()
   }, [loadRules])
 
   React.useEffect(() => {
     if (loading) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset the effective-date result as soon as the date changes so an older rule cannot verify the new date.
     void resolveActiveRules(activeDate)
   }, [activeDate, loading, resolveActiveRules])
 

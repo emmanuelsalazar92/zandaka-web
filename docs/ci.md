@@ -35,12 +35,10 @@ This project enforces quality gates locally (Git hooks) and in CI (GitHub Action
 
 ## ESLint compatibility (ZA-138)
 
-Web uses ESLint 9 with the Next.js core Web Vitals and TypeScript presets, so `npm ci` reports ESLint 9's end of support. The API runs ESLint 10 independently. Before upgrading Web, check the peer ranges of the full preset dependency tree. As of November 26, 2026, even `eslint-config-next@16.4.6` depends on `eslint-plugin-import@2.32.0`, which declares support through ESLint 9. Replacing the import plugin in our local config alone leaves the preset's dependency in place.
+Web uses ESLint 9.39.5 with the Next.js 16.4.6 Core Web Vitals and TypeScript presets, matching the installed Next.js version. The TypeScript ESLint parser and plugin use 8.74.0 and React Hooks uses 7.1.1. The import rules use the plugin instance supplied by the preset. The API runs ESLint 10 independently.
 
-The trial with the newer preset found 33 reports of `react-hooks/set-state-in-effect` across 23 files. Review the reports according to what each effect does:
+Strict resolution of ESLint 10 with the Next preset still fails with `ERESOLVE` in a minimal package, even after removing the direct import plugin dependency from the probe. The preset depends on `eslint-plugin-import@2.32.0`, whose peer range ends at ESLint 9. The stable Next 16.5.0 preset also resolves that plugin. Recheck all preset peers before retrying the upgrade. Web still emits the ESLint 9 end-of-support message on install.
 
-- Values derived from props, selection, or route state belong in render when they can be calculated directly. Reset drafts at the event or component boundary when their identity changes.
-- Effects that load remote data or subscribe to external state need to preserve cancellation and the order of updates. A browser subscription such as `matchMedia` can use `useSyncExternalStore`.
-- Dialog, budget, and transaction state needs targeted regression coverage before changing when user edits reset. Document any justified exception at the affected call site.
+The new preset reported 33 occurrences of `react-hooks/set-state-in-effect`. The fixes derive import validation and report periods during render, reset drafts when their input changes, preserve a payroll result only for the current request, and use external subscriptions for media and carousel state. Initial loading is declared in state for mount-only reads, while refresh actions set the loading state before starting a request.
 
-Use `npm ci`, production lint, the Git hooks, and the matching CI job to validate a future preset upgrade.
+Line-specific exceptions record which external state requires synchronization. These cover post-hydration URLs and stored receipts, editor loading and catalog invalidation, persistence failures, and server-confirmed pagination. The rule remains enabled for the whole project. Use strict `npm ci`, production lint with zero warnings and unused directives, the Git hooks, and the matching CI job to validate the configuration.

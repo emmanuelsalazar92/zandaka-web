@@ -235,6 +235,7 @@ export function BudgetDetailContent({ budgetId }: BudgetDetailContentProps) {
   }, [numericBudgetId])
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A budget identity starts a new read and disables its previous editor while it loads.
     loadWorkspace()
   }, [loadWorkspace])
 
