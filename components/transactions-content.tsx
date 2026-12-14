@@ -75,6 +75,7 @@ const API_BASE_URL = "/api"
 export function TransactionsContent() {
   const [detailId, setDetailId] = React.useState<number | null>(null)
   const detailTrigger = React.useRef<HTMLButtonElement | null>(null)
+  const historyTitle = React.useRef<HTMLHeadingElement>(null)
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
   const [hasPendingTransfer, setHasPendingTransfer] = React.useState(false)
   const [accountsReload, setAccountsReload] = React.useState(0)
@@ -1189,7 +1190,12 @@ export function TransactionsContent() {
       <section aria-labelledby="history-title" className="min-w-0 space-y-4">
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="history-title" className="text-xl font-semibold">
+            <h2
+              id="history-title"
+              ref={historyTitle}
+              tabIndex={-1}
+              className="text-xl font-semibold"
+            >
               Historial
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -1275,6 +1281,8 @@ export function TransactionsContent() {
             transactionId={detailId}
             userId={userId}
             returnFocus={detailTrigger}
+            fallbackFocus={historyTitle}
+            onTransferChange={() => setTransactionsReloadToken((value) => value + 1)}
             onClose={() => setDetailId(null)}
           />
         )}

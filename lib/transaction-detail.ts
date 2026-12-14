@@ -10,6 +10,8 @@ const importedSide = z.object({
   description: z.string(),
   currency: z.enum(["CRC", "USD"]),
   amount: z.number().finite(),
+  accountName: z.string().nullable().optional(),
+  categoryName: z.string().nullable().optional(),
 })
 const detailSchema = z.object({
   id,
@@ -24,6 +26,7 @@ const detailSchema = z.object({
       z.object({ state: z.literal("unavailable") }),
       z.object({
         state: z.enum(["linked", "unlinked"]),
+        id: id.optional(),
         outflow: importedSide,
         inflow: importedSide,
       }),

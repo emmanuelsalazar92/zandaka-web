@@ -58,6 +58,113 @@ test("a linked transfer opens either original and returns focus to history", asy
   await expect(trigger).toBeFocused()
 })
 
+for (const theme of ["light", "dark"] as const) {
+  test(`reviews, confirms and unlinks a transfer on mobile in ${theme}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await fixture(page, "success", baseURL)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: theme })
+    const debit = { ...movement(2), description: "Salida del banco A" }
+    const first = { ...movement(1), description: "Entrada referencia ALFA" }
+    const second = { ...movement(5), description: "Entrada referencia BETA" }
+    const summarize = (record: typeof debit, accountId: number, accountName: string) => ({
+      id: record.id,
+      lineId: record.lines[0].id,
+      accountId,
+      envelopeId: record.lines[0].envelopeId,
+      accountName,
+      categoryName: "Ahorros",
+      date: record.date,
+      description: record.description,
+      currency: record.lines[0].accountCurrency,
+      amount: record.lines[0].amount,
+      type: record.type,
+    })
+    const anchor = summarize(debit, 1, "Banco A")
+    const candidates = [
+      { ...summarize(first, 2, "Banco B"), previousLinkId: null },
+      { ...summarize(second, 3, "Banco C"), previousLinkId: null },
+    ]
+    const mutations: unknown[] = [],
+      searches: URLSearchParams[] = []
+    let state: "none" | "linked" | "unlinked" = "none"
+    const link = () =>
+      state === "none" ? { state } : { state, id: 17, outflow: anchor, inflow: candidates[1] }
+    await page.route(/\/api\/transactions\/[25]\?/, (route) =>
+      route.fulfill({
+        json: {
+          ...(new URL(route.request().url()).pathname.endsWith("/2") ? debit : second),
+          importedTransferLink: link(),
+        },
+      }),
+    )
+    await page.route("**/api/transactions/2/imported-transfer-candidates?**", (route) => {
+      expect(route.request().method()).toBe("GET")
+      const query = new URL(route.request().url()).searchParams
+      searches.push(query)
+      const items = query.get("q") === "BETA" ? candidates.slice(1) : candidates
+      return route.fulfill({ json: { anchor, items, page: 1, pageSize: 10, hasNext: false } })
+    })
+    await page.route("**/api/transactions/imported-transfer-links", async (route) => {
+      expect(route.request().method()).toBe("POST")
+      mutations.push(route.request().postDataJSON())
+      if (mutations.length === 1) return route.fulfill({ status: 409, json: {} })
+      state = "linked"
+      if (mutations.length === 2) return route.abort("failed")
+      return route.fulfill({ json: link() })
+    })
+    await page.route("**/api/transactions/imported-transfer-links/17/unlink", (route) => {
+      expect(route.request().method()).toBe("POST")
+      expect(route.request().postDataJSON()).toEqual({ userId: 1 })
+      state = "unlinked"
+      return route.fulfill({ json: link() })
+    })
+    await page.goto("/transactions")
+    const opener = page.getByRole("button", { name: "Ver detalle del movimiento 2" })
+    await opener.click()
+    const search = page.getByRole("button", { name: "Buscar contraparte" })
+    await search.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByLabel("Descripción, referencia o ID")).toBeFocused()
+    await expect(
+      page.getByRole("button", { name: /Revisar movimiento [15]: Entrada/ }),
+    ).toHaveCount(2)
+    expect(mutations).toHaveLength(0)
+    await expect.poll(() => searches[0]?.get("days")).toBe("5")
+    await page.getByLabel("Días antes y después").fill("12")
+    await page.getByLabel("Descripción, referencia o ID").fill("BETA")
+    await page.getByRole("button", { name: "Buscar", exact: true }).click()
+    const select = page.getByRole("button", { name: /Revisar movimiento 5/ })
+    await expect(page.getByRole("button", { name: /Revisar movimiento 1:/ })).toHaveCount(0)
+    expect(searches.at(-1)?.get("days")).toBe("12")
+    await select.click()
+    await page.getByRole("button", { name: "Cancelar", exact: true }).click()
+    await expect(select).toBeFocused()
+    await select.click()
+    await page.getByRole("button", { name: "Ver ficha de la contraparte" }).click()
+    await expect(page.getByRole("heading", { name: "Descripción completa" })).toBeVisible()
+    await page.getByRole("button", { name: "Volver al historial" }).click()
+    await expect(page.getByRole("button", { name: "Ver ficha de la contraparte" })).toBeFocused()
+    await page.getByRole("button", { name: "Confirmar vínculo" }).click()
+    await expect(page.getByRole("button", { name: "Actualizar ficha" })).toBeVisible()
+    await page.getByRole("button", { name: "Actualizar ficha" }).click()
+    await search.click()
+    await select.click()
+    await page.getByRole("button", { name: "Confirmar vínculo" }).click()
+    await expect(page.getByText("Resultado por verificar")).toBeVisible()
+    await page.getByRole("button", { name: "Reintentar", exact: true }).click()
+    await expect(page.getByRole("heading", { name: "Contraparte · Movimiento #5" })).toBeVisible()
+    expect(mutations[2]).toEqual(mutations[1])
+    expect(mutations[2]).toEqual({ userId: 1, outflowId: 2, inflowId: 5, previousLinkId: null })
+    await page.getByRole("button", { name: "Desvincular", exact: true }).click()
+    await page.getByRole("button", { name: "Confirmar desvinculación" }).click()
+    await expect(page.getByText("Transferencia desvinculada", { exact: true })).toBeVisible()
+    await expect(search).toBeVisible()
+  })
+}
+
 function movement(id: number) {
   const type = (["INCOME", "EXPENSE", "TRANSFER", "ADJUSTMENT"] as const)[(id - 1) % 4]
   const line = {
