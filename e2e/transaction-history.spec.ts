@@ -4,6 +4,57 @@ import { expect, test, type Page } from "@playwright/test"
 import { installSyntheticAPI } from "./fixtures"
 
 const description = "Lote de revisión familiar · " + "ReferenciaExtensaSinEspacios".repeat(7)
+test("a linked transfer opens either original and returns focus to history", async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const debit = { ...movement(2), description: "Salida del banco A" }
+  const credit = { ...movement(1), description: "Entrada del banco B" }
+  const side = (record: typeof debit) => ({
+    id: record.id,
+    date: record.date,
+    description: record.description,
+    currency: record.lines[0].accountCurrency,
+    amount: record.lines[0].amount,
+  })
+  const link = { state: "linked", outflow: side(debit), inflow: side(credit) }
+  await page.route("**/api/transactions?**", (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          { ...debit, importedTransferCounterpartId: credit.id },
+          { ...credit, importedTransferCounterpartId: debit.id },
+        ],
+        meta: {
+          page: 1,
+          pageSize: 10,
+          totalItems: 2,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+      },
+    }),
+  )
+  await page.route(/\/api\/transactions\/[12]\?/, (route) =>
+    route.fulfill({
+      json: {
+        ...(new URL(route.request().url()).pathname.endsWith("/2") ? debit : credit),
+        importedTransferLink: link,
+      },
+    }),
+  )
+  await page.goto("/transactions")
+  const trigger = page.getByRole("button", { name: "Ver detalle del movimiento 2" })
+  await expect(page.getByText("Transferencia vinculada", { exact: true })).toHaveCount(2)
+  await trigger.click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("heading", { name: "Contraparte · Movimiento #1" })).toBeVisible()
+  await dialog.getByRole("button", { name: "Ver contraparte" }).click()
+  await expect(dialog.getByRole("heading", { name: "Contraparte · Movimiento #2" })).toBeVisible()
+  await dialog.getByRole("button", { name: "Volver al historial" }).click()
+  await expect(trigger).toBeFocused()
+})
+
 function movement(id: number) {
   const type = (["INCOME", "EXPENSE", "TRANSFER", "ADJUSTMENT"] as const)[(id - 1) % 4]
   const line = {

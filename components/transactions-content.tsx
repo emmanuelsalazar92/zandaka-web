@@ -182,6 +182,7 @@ export function TransactionsContent() {
         id: transaction.id,
         date: transaction.date,
         type: transaction.type,
+        importedTransferCounterpartId: transaction.importedTransferCounterpartId,
         description: transaction.description,
         lines,
       }

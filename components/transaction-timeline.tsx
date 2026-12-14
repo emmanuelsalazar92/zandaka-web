@@ -28,9 +28,11 @@ function TransactionItem({
   transaction: TimelineTransaction
   onOpen: OpenDetail
 }) {
-  const meta = getTransactionTypeMeta(transaction.type)
+  const isLinked = transaction.importedTransferCounterpartId !== undefined
+  const type = isLinked ? "TRANSFER" : transaction.type
+  const meta = getTransactionTypeMeta(type)
   const Icon =
-    transaction.type === "TRANSFER"
+    type === "TRANSFER"
       ? ArrowRightLeft
       : transaction.type === "INCOME"
         ? ArrowDownLeft
@@ -68,7 +70,7 @@ function TransactionItem({
           </p>
         </div>
         <Badge id={`history-${transaction.id}-type`} variant="secondary" className={styles.type}>
-          {meta.label}
+          {isLinked ? "Transferencia vinculada" : meta.label}
         </Badge>
         <div id={`history-${transaction.id}-amounts`} className={styles.amounts}>
           {amounts ? (
@@ -88,9 +90,7 @@ function TransactionItem({
                 )}
                 <span
                   className={
-                    amount.direction === "net" && transaction.type === "INCOME"
-                      ? "text-success"
-                      : undefined
+                    amount.direction === "net" && type === "INCOME" ? "text-success" : undefined
                   }
                 >
                   {detailAmount(amount.amount, amount.currency)}

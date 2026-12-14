@@ -40,6 +40,7 @@ export function TransactionDetailDialog({
   returnFocus: React.RefObject<HTMLButtonElement | null>
 } & ({ userId: number; projectId?: never } | { projectId: string; userId?: never })) {
   const [state, setState] = React.useState<State>({ kind: "loading" })
+  const [shownId, setShownId] = React.useState(transactionId)
   const [attempt, setAttempt] = React.useState(0)
   const title = React.useRef<HTMLHeadingElement>(null)
   React.useEffect(() => {
@@ -49,8 +50,8 @@ export function TransactionDetailDialog({
     async function load() {
       try {
         const url = projectId
-          ? `/api/projects/${encodeURIComponent(projectId)}/movements/${transactionId}`
-          : `/api/transactions/${transactionId}?userId=${userId}`
+          ? `/api/projects/${encodeURIComponent(projectId)}/movements/${shownId}`
+          : `/api/transactions/${shownId}?userId=${userId}`
         const response = await fetch(url, {
           signal: controller.signal,
           cache: "no-store",
@@ -70,7 +71,7 @@ export function TransactionDetailDialog({
           })
           return
         }
-        const detail = parseTransactionDetail(await response.json(), transactionId, userId)
+        const detail = parseTransactionDetail(await response.json(), shownId, userId)
         if (active) setState({ kind: "ready", detail })
       } catch {
         if (active)
@@ -90,10 +91,13 @@ export function TransactionDetailDialog({
       controller.abort()
       clearTimeout(timeout)
     }
-  }, [projectId, transactionId, userId, attempt])
+  }, [projectId, shownId, userId, attempt])
 
   const detail = state.kind === "ready" ? state.detail : null
   const totals = detail ? detailTotals(detail) : null
+  const link = detail?.importedTransferLink
+  const counterpart =
+    link?.state === "linked" ? (link.outflow.id === shownId ? link.inflow : link.outflow) : null
   return (
     <Dialog
       open
@@ -121,7 +125,7 @@ export function TransactionDetailDialog({
             Detalle del movimiento
           </DialogTitle>
           <DialogDescription>
-            Movimiento #{transactionId} · Consulta del registro completo.
+            Movimiento #{shownId} · Consulta del registro completo.
           </DialogDescription>
         </DialogHeader>
         {state.kind === "loading" && <LoadingState>Cargando ficha completa…</LoadingState>}
@@ -150,7 +154,7 @@ export function TransactionDetailDialog({
               className="atlantic-hero min-w-0 p-4 sm:p-5"
             >
               <p className="hero-caption flex items-center gap-2 text-sm">
-                {detail.type === "TRANSFER" ? (
+                {counterpart || detail.type === "TRANSFER" ? (
                   <ArrowRightLeft aria-hidden="true" className="size-5 shrink-0" />
                 ) : detail.type === "INCOME" ? (
                   <ArrowDownLeft aria-hidden="true" className="size-5 shrink-0" />
@@ -158,7 +162,9 @@ export function TransactionDetailDialog({
                   <ArrowUpRight aria-hidden="true" className="size-5 shrink-0" />
                 )}
                 <span className="min-w-0 [overflow-wrap:anywhere]">
-                  {getTransactionTypeMeta(detail.type).label}
+                  {counterpart
+                    ? "Transferencia vinculada"
+                    : getTransactionTypeMeta(detail.type).label}
                 </span>
               </p>
               <div className="mt-4 space-y-3">
@@ -195,6 +201,28 @@ export function TransactionDetailDialog({
                 <p className="hero-caption mt-2 text-sm">Monedas separadas, sin conversión.</p>
               )}
             </section>
+            {counterpart && (
+              <section aria-label="Contraparte registrada" className="min-w-0 space-y-2 text-sm">
+                <h3 className="font-semibold">Contraparte · Movimiento #{counterpart.id}</h3>
+                <p>{counterpart.description || "Movimiento sin descripción"}</p>
+                <p className="text-muted-foreground">
+                  {formatTransactionFullDate(counterpart.date)} ·{" "}
+                  {detailAmount(counterpart.amount, counterpart.currency)}
+                </p>
+                {userId !== undefined && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      title.current?.focus()
+                      setState({ kind: "loading" })
+                      setShownId(counterpart.id)
+                    }}
+                  >
+                    Ver contraparte
+                  </Button>
+                )}
+              </section>
+            )}
             <dl className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2">
               <div className="min-w-0">
                 <dt className="text-muted-foreground">Fecha del movimiento</dt>

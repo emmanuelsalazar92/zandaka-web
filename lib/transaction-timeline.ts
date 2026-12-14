@@ -15,6 +15,7 @@ export type TimelineTransaction = {
   id: number
   date: string
   type: TransactionType
+  importedTransferCounterpartId?: number
   description: string
   lines: TimelineTransactionLine[]
 }
