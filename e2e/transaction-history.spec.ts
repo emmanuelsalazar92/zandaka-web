@@ -4,8 +4,11 @@ import { expect, test, type Page } from "@playwright/test"
 import { installSyntheticAPI } from "./fixtures"
 
 const description = "Lote de revisión familiar · " + "ReferenciaExtensaSinEspacios".repeat(7)
-test("a linked transfer opens either original and returns focus to history", async ({ page }) => {
-  await fixture(page)
+test("a linked transfer opens either original and returns focus to history", async ({
+  page,
+  baseURL,
+}) => {
+  await fixture(page, "success", baseURL)
   await page.setViewportSize({ width: 390, height: 844 })
   const debit = { ...movement(2), description: "Salida del banco A" }
   const credit = { ...movement(1), description: "Entrada del banco B" }
@@ -105,8 +108,9 @@ async function fixture(
     | "unknown"
     | "envelope-error"
     | "shrinking" = "success",
+  origin?: string,
 ) {
-  await installSyntheticAPI(page)
+  await installSyntheticAPI(page, "current", { origin })
   const reads: string[] = [],
     details: number[] = []
   let release: () => void = () => {},
