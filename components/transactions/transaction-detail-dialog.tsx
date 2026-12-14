@@ -224,6 +224,9 @@ export function TransactionDetailDialog({
           )}
         {detail && (
           <div hidden={Boolean(review)} className="min-w-0 space-y-5">
+            {detail.importedTransferPending && (
+              <Badge variant="secondary">Transferencia pendiente de vincular</Badge>
+            )}
             <section
               aria-label="Resumen del movimiento"
               className="atlantic-hero min-w-0 p-4 sm:p-5"

@@ -118,12 +118,20 @@ export function TransactionsContent() {
   const [fromReconciliation, setFromReconciliation] = React.useState(false)
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+    const importedMovement = params.get("source") === "import" ? params.get("movement") : null
+    if (
+      importedMovement &&
+      /^[1-9]\d*$/.test(importedMovement) &&
+      Number.isSafeInteger(Number(importedMovement))
+    ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Import receipts open the requested historical movement on navigation.
+      setDetailId(Number(importedMovement))
+    }
     const initial =
       reconciliationHistoryFilters(params) ??
       dashboardHistoryFilters(params) ??
       accountContextHistoryFilters(params)
     if (initial) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Apply history deep-link filters once after hydration before the user edits them.
       setDraftFilters(initial)
       setFilters(initial)
       setFromReconciliation(params.get("source") === "reconciliation")
@@ -184,6 +192,7 @@ export function TransactionsContent() {
         date: transaction.date,
         type: transaction.type,
         importedTransferCounterpartId: transaction.importedTransferCounterpartId,
+        importedTransferPending: transaction.importedTransferPending,
         description: transaction.description,
         lines,
       }

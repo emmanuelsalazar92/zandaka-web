@@ -68,6 +68,9 @@ function TransactionItem({
             {transaction.lines.length === 1 ? "línea visible" : "líneas visibles"}
             {accounts > 1 ? ` · ${accounts} cuentas` : ""} · <span>Ver detalle completo</span>
           </p>
+          {transaction.importedTransferPending && (
+            <p className={styles.caption}>Transferencia pendiente de vincular</p>
+          )}
         </div>
         <Badge id={`history-${transaction.id}-type`} variant="secondary" className={styles.type}>
           {isLinked ? "Transferencia vinculada" : meta.label}

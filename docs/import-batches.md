@@ -9,3 +9,9 @@ El diario guarda huellas y estados, no texto bancario, importes ni nombres. La h
 Límites: protección de esta sesión/pestaña, no entre dispositivos ni sesiones nuevas. No detecta todo el histórico del servidor. Borrar datos del navegador elimina el diario; no equivale a cancelar una petición enviada. Si falla el almacenamiento se bloquea el envío. Resolver una incertidumbre requiere consultar Movimientos; autorizar otro intento sin verificar puede duplicar una operación. La garantía global requiere un contrato idempotente de API separado; este ticket no agrega tablas ni migra DB.
 
 Commit local en staging, sin push ni deploy. Pruebas usan datos sintéticos; la copia productiva no se toca. ZA-95 sigue proporcionando validación visible por fila.
+
+## Transferencias entre cuentas propias · ZA-151
+
+En una fila válida, «Revisar transferencia» consulta contrapartes y movimientos similares. «Abrir movimiento existente» lleva a su ficha sin enviar la fila. Al marcarla, la pestaña conserva los datos procesados de esa fila y su UUID para recuperar un intento tras recargar. El recibo «Revisar vínculo» abre el movimiento importado. La confirmación del par se realiza desde Movimientos y conserva los dos importes originales.
+
+Las filas marcadas usan un recibo transaccional de API. Las filas ordinarias siguen usando el diario local de ZA-96.

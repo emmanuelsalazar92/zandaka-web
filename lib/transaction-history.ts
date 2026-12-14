@@ -91,6 +91,7 @@ const response = z.object({
       description: z.string(),
       type: z.enum(["INCOME", "EXPENSE", "TRANSFER", "ADJUSTMENT"]),
       importedTransferCounterpartId: id.optional(),
+      importedTransferPending: z.literal(true).optional(),
       lines: z.array(line),
     }),
   ),

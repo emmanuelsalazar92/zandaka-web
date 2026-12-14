@@ -6,6 +6,7 @@ type ValidationStatus = "valid" | "warning" | "error"
 
 export interface ParsedTransaction {
   sourceAmountText?: string
+  sourceReference?: string
   id: string
   date: string
   description: string
@@ -270,6 +271,7 @@ export function parseBacCredomatic(
       date,
       description,
       sourceAmountText: debitStr + " | " + creditStr,
+      ...(refCode ? { sourceReference: refCode } : {}),
       amount,
       currency,
       type,

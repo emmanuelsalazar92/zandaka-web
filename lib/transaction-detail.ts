@@ -20,6 +20,7 @@ const detailSchema = z.object({
   description: z.string(),
   type: z.enum(["INCOME", "EXPENSE", "TRANSFER", "ADJUSTMENT"]),
   createdAt: z.string().nullable(),
+  importedTransferPending: z.literal(true).optional(),
   importedTransferLink: z
     .discriminatedUnion("state", [
       z.object({ state: z.literal("none") }),
