@@ -10,4 +10,6 @@ Con timeout, error de red o HTTP 5xx, la API muestra **Fallo** y los chequeos qu
 
 Se necesitan las imágenes de Web con ZA-126 y API con ZA-125. La protección de los datos se aplica en el entorno y en la ruta de diagnóstico del backend. Habilitarla solo para operadores según el [contrato y la guía operativa de ZA-125](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/diagnostic-health.md). Ambos tickets usan el esquema existente. La comprobación de una caída total corresponde al monitor externo de ZA-127.
 
+La consola solicita un token de operador cuando la API indica acceso restringido y el navegador está en un contexto seguro. En testing, abrir la consola por HTTPS. El token permanece en memoria durante la consulta y los refrescos manuales. El botón «Cerrar acceso de operador» borra el token y las lecturas de la consola. Usar la misma ruta de liveness anónima para el monitor.
+
 `npm run build` y `npx playwright test e2e/health-console.spec.ts` verifican el flujo de Ajustes, teclado, foco, estados mixtos, timeout, respuesta tardía, recuperación, permisos, expiración y lectura a 390 px en claro y oscuro con axe. La prueba intercepta la API y usa datos sintéticos.

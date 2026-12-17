@@ -2,10 +2,12 @@
 
 import { ArrowLeft, CircleAlert, CircleCheck, CircleHelp, CircleX, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { formatAccountingTimestamp, formatIsoDateOnly } from "@/lib/date-only"
 import {
   checkExpires,
@@ -50,6 +52,8 @@ type Reading = {
   receivedAt: number
   openedAt: string
   lastReport?: DiagnosticReport
+  secureContext: boolean
+  usedAccess: boolean
 }
 
 type Row = {
@@ -105,6 +109,7 @@ function HealthRow({ row }: { row: Row }) {
 }
 
 export function HealthConsole() {
+  const operatorToken = useRef<string>(undefined)
   const [attempt, setAttempt] = useState(0)
   const [reading, setReading] = useState<Reading>()
   const [clock, setClock] = useState(0)
@@ -113,13 +118,18 @@ export function HealthConsole() {
   useEffect(() => {
     const controller = new AbortController()
     const openedAt = new Date().toISOString()
+    const token = window.isSecureContext ? operatorToken.current : undefined
     function complete(outcome: Outcome) {
       const receivedAt = Date.now()
+      if (outcome.kind === "restricted" || outcome.kind === "disabled")
+        operatorToken.current = undefined
       setReading((previous) => ({
         attempt,
         outcome,
         receivedAt,
         openedAt: previous?.openedAt ?? openedAt,
+        secureContext: window.isSecureContext,
+        usedAccess: token !== undefined,
         lastReport:
           outcome.kind === "report"
             ? outcome.report
@@ -132,7 +142,7 @@ export function HealthConsole() {
       controller.abort()
       complete({ kind: "timeout" })
     }, diagnosticTimeoutMs)
-    fetchDiagnostics(controller.signal).then(
+    fetchDiagnostics(controller.signal, token).then(
       (outcome) => {
         if (controller.signal.aborted) return
         window.clearTimeout(timer)
@@ -266,6 +276,57 @@ export function HealthConsole() {
           </p>
         )}
       </section>
+      {unavailable === "restricted" &&
+        (reading?.secureContext ? (
+          <form
+            className="flex flex-wrap items-end gap-3"
+            method="post"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!window.isSecureContext) return
+              const form = event.currentTarget
+              const token = new FormData(form).get("operator-token")
+              if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return
+              operatorToken.current = token
+              form.reset()
+              setAttempt((value) => value + 1)
+            }}
+          >
+            <div className="min-w-0 grow space-y-2 sm:max-w-xs">
+              <Label htmlFor="operator-token">Token de operador</Label>
+              <Input
+                id="operator-token"
+                name="operator-token"
+                type="password"
+                autoComplete="off"
+                required
+                minLength={43}
+                maxLength={43}
+                pattern="[A-Za-z0-9_\-]{43}"
+              />
+            </div>
+            <Button type="submit">Consultar diagnóstico</Button>
+          </form>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Abre la consola por HTTPS para ingresar el token de operador.
+          </p>
+        ))}
+      {!busy &&
+        reading?.usedAccess &&
+        unavailable !== "restricted" &&
+        unavailable !== "disabled" && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              operatorToken.current = undefined
+              setReading(undefined)
+              setAttempt((value) => value + 1)
+            }}
+          >
+            Cerrar acceso de operador
+          </Button>
+        )}
       <section aria-labelledby="service-readings">
         <h2 id="service-readings" className="mb-1 text-lg font-semibold">
           Servicios
