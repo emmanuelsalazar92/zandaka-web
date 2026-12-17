@@ -62,9 +62,9 @@ export function CatalogContent({ kind }: { kind: "institutions" | "categories" }
   const [notice, setNotice] = React.useState<string | null>(null)
   const [returnTo, setReturnTo] = React.useState(catalogReturn(null))
   const origin = React.useRef<HTMLElement | null>(null)
-  const [pendingFocus, setPendingFocus] = React.useState(false)
+  const pendingFocus = React.useRef(false)
   React.useEffect(() => {
-    if (!pendingFocus || catalog.loading || busy || editor) return
+    if (!pendingFocus.current || catalog.loading || busy || editor) return
     const main = document.getElementById("main-content")
     if (
       document.activeElement === main &&
@@ -72,10 +72,11 @@ export function CatalogContent({ kind }: { kind: "institutions" | "categories" }
       !origin.current.matches(":disabled")
     )
       origin.current.focus()
-    setPendingFocus(false)
-  }, [pendingFocus, catalog.loading, busy, editor])
+    pendingFocus.current = false
+  }, [catalog.loading, busy, editor])
   const writeLock = React.useRef(false)
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Resolve the validated return link from the browser URL after hydration.
     setReturnTo(catalogReturn(new URLSearchParams(window.location.search).get("returnTo")))
   }, [])
   const rows = catalog.data ?? []
@@ -465,7 +466,7 @@ export function CatalogContent({ kind }: { kind: "institutions" | "categories" }
             if (target && !target.matches(":disabled")) target.focus()
             else {
               document.getElementById("main-content")?.focus()
-              setPendingFocus(!!target && catalog.loading)
+              pendingFocus.current = !!target && catalog.loading
             }
           }}
         >

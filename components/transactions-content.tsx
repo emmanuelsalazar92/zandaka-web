@@ -79,10 +79,12 @@ export function TransactionsContent({
 }: { initialMovementId?: number; closingReturn?: string | null } = {}) {
   const [detailId, setDetailId] = React.useState<number | null>(initialMovementId ?? null)
   const detailTrigger = React.useRef<HTMLButtonElement | null>(null)
+  const historyTitle = React.useRef<HTMLHeadingElement>(null)
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
   const [hasPendingTransfer, setHasPendingTransfer] = React.useState(false)
   const [accountsReload, setAccountsReload] = React.useState(0)
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The pending-transfer receipt is stored in this browser session and is read after hydration.
     setHasPendingTransfer(pendingTransferExists(1))
   }, [])
   const [createLoading, setCreateLoading] = React.useState(false)
@@ -120,6 +122,15 @@ export function TransactionsContent({
   const [fromReconciliation, setFromReconciliation] = React.useState(false)
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+    const importedMovement = params.get("source") === "import" ? params.get("movement") : null
+    if (
+      importedMovement &&
+      /^[1-9]\d*$/.test(importedMovement) &&
+      Number.isSafeInteger(Number(importedMovement))
+    ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Import receipts open the requested historical movement on navigation.
+      setDetailId(Number(importedMovement))
+    }
     const initial =
       budgetTrackingHistoryFilters(params) ??
       reconciliationHistoryFilters(params) ??
@@ -185,6 +196,8 @@ export function TransactionsContent({
         id: transaction.id,
         date: transaction.date,
         type: transaction.type,
+        importedTransferCounterpartId: transaction.importedTransferCounterpartId,
+        importedTransferPending: transaction.importedTransferPending,
         description: transaction.description,
         lines,
       }
@@ -280,6 +293,7 @@ export function TransactionsContent({
   )
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Invalidate account and envelope choices together when the remote account catalog changes.
     setFormData((prev) => {
       const nextLines = prev.lines.map((line) => {
         const isValid = activeAccounts.some((account) => account.id.toString() === line.accountId)
@@ -306,6 +320,7 @@ export function TransactionsContent({
 
   React.useEffect(() => {
     if (draftFilters.accountId && draftFilters.accountId !== "ALL") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Start the dependent envelope read for the selected account and mark the filter options as loading.
       void fetchEnvelopes(draftFilters.accountId)
     }
   }, [draftFilters.accountId, fetchEnvelopes])
@@ -316,6 +331,7 @@ export function TransactionsContent({
       !transactionsError &&
       currentPage > Math.max(transactionsMeta.totalPages, 1)
     )
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Correct a page that the confirmed server total no longer includes, without changing the query while it is loading.
       setCurrentPage(Math.max(transactionsMeta.totalPages, 1))
   }, [transactionsLoading, transactionsError, currentPage, transactionsMeta.totalPages])
 
@@ -1218,7 +1234,12 @@ export function TransactionsContent({
       <section aria-labelledby="history-title" className="min-w-0 space-y-4">
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="history-title" className="text-xl font-semibold">
+            <h2
+              id="history-title"
+              ref={historyTitle}
+              tabIndex={-1}
+              className="text-xl font-semibold"
+            >
               Historial
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -1304,6 +1325,8 @@ export function TransactionsContent({
             transactionId={detailId}
             userId={userId}
             returnFocus={detailTrigger}
+            fallbackFocus={historyTitle}
+            onTransferChange={() => setTransactionsReloadToken((value) => value + 1)}
             onClose={() => setDetailId(null)}
           />
         )}

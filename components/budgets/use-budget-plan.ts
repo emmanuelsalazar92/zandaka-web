@@ -194,6 +194,7 @@ export function useBudgetPlan(planId: string) {
   React.useEffect(() => {
     mounted.current = true
     const controller = new AbortController()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Recover the browser draft and pending receipt before the plan can be edited.
     void load(controller.signal)
     return () => {
       mounted.current = false
@@ -203,6 +204,7 @@ export function useBudgetPlan(planId: string) {
   React.useEffect(() => {
     if (!document || !id || loading || recovery) return
     if (planId === "new" && saved && !pending) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Report a sessionStorage write failure even when the draft itself is still usable.
     cache({ id, baseRevision: saved?.revision ?? 0, document, pending })
   }, [cache, document, id, loading, pending, recovery, saved, planId])
   React.useEffect(() => {

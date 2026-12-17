@@ -23,12 +23,22 @@ import { getAccountingDate } from "@/lib/date-only"
 import { exchangeRateInfo } from "@/lib/exchange-rate-info"
 import { cn } from "@/lib/utils"
 
+const subscribeToInitialMonth = () => () => {}
+const getClientMonth = () => getAccountingDate().slice(0, 7)
+const getServerMonth = () => null
+
 export function DashboardContent() {
   const [dashboard, setDashboard] = React.useState<DashboardSummary | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [refresh, setRefresh] = React.useState(0)
-  const [currentMonth] = React.useState(() => getAccountingDate().slice(0, 7))
-  const [month, setMonth] = React.useState(currentMonth)
+  // Wait for the browser clock before rendering or fetching a dated period.
+  const currentMonth = React.useSyncExternalStore(
+    subscribeToInitialMonth,
+    getClientMonth,
+    getServerMonth,
+  )
+  const [selectedMonth, setMonth] = React.useState<string | null>(null)
+  const month = selectedMonth ?? currentMonth
   const period = useDashboardPeriod(month)
   React.useEffect(() => {
     let active = true
@@ -179,8 +189,10 @@ export function DashboardContent() {
         <div>
           <h2 className={styles.title}>Tu mes, en movimiento.</h2>
           <p className={styles.caption}>
-            Gastos y actividad de {dashboardMonthLabel(month)}. El saldo y la atención conservan su
-            alcance registrado.
+            {month === null
+              ? "Gastos y actividad del período."
+              : `Gastos y actividad de ${dashboardMonthLabel(month)}.`}{" "}
+            El saldo y la atención conservan su alcance registrado.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -189,7 +201,8 @@ export function DashboardContent() {
             <Input
               id="dashboard-month"
               type="month"
-              value={month}
+              value={month ?? ""}
+              disabled={month === null}
               min="1000-01"
               max="9999-12"
               className="w-full max-w-full sm:w-auto"
@@ -203,8 +216,8 @@ export function DashboardContent() {
               }}
             />
           </AccessibleField>
-          {month !== currentMonth && (
-            <Button variant="outline" onClick={() => setMonth(currentMonth)}>
+          {currentMonth && month !== currentMonth && (
+            <Button variant="outline" onClick={() => setMonth(null)}>
               Mes actual
             </Button>
           )}
@@ -214,26 +227,32 @@ export function DashboardContent() {
           </Button>
         </div>
         <p role="status" className="sr-only">
-          {period.loading
-            ? `Consultando ${dashboardMonthLabel(month)}.`
-            : `Consulta de ${dashboardMonthLabel(month)} terminada.`}
+          {month === null
+            ? "Consultando el período actual."
+            : period.loading
+              ? `Consultando ${dashboardMonthLabel(month)}.`
+              : `Consulta de ${dashboardMonthLabel(month)} terminada.`}
         </p>
       </div>
       <div className={styles.body}>
-        <DashboardActivity
-          key={month}
-          month={month}
-          data={period.data}
-          loading={period.loading}
-          retry={period.reload}
-        />
-        <div className={styles.aside}>
-          <DashboardSpending
+        {month && (
+          <DashboardActivity
+            key={month}
             month={month}
             data={period.data}
             loading={period.loading}
             retry={period.reload}
           />
+        )}
+        <div className={styles.aside}>
+          {month && (
+            <DashboardSpending
+              month={month}
+              data={period.data}
+              loading={period.loading}
+              retry={period.reload}
+            />
+          )}
           <DashboardAttention summary={dashboard} loading={loading} retry={retrySummary} />
         </div>
       </div>

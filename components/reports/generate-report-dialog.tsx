@@ -34,6 +34,7 @@ type GenerateReportDialogProps = {
   exchangeRates: ExchangeRate[]
   generating: boolean
   reviewMessage?: string | null
+  onReturnFocus: () => void
   onSubmit: (input: {
     reportMonth: string
     baseCurrency: string
@@ -82,35 +83,33 @@ export function GenerateReportDialog({
   exchangeRates,
   generating,
   reviewMessage,
+  onReturnFocus,
   onSubmit,
 }: GenerateReportDialogProps) {
-  const [reportMonth, setReportMonth] = React.useState(currentMonthValue)
-  const [rateMode, setRateMode] = React.useState<"auto" | "stored" | "manual">("auto")
+  const [requestedRateMode, setRateMode] = React.useState<"auto" | "stored" | "manual">("auto")
   const [selectedRateId, setSelectedRateId] = React.useState<string>("")
   const [manualRate, setManualRate] = React.useState("")
   const [notes, setNotes] = React.useState("")
 
-  const [initialYear, initialMonth] = currentMonthValue().split("-")
-  const [reportYear, setReportYear] = React.useState(initialYear)
-  const [reportMonthPart, setReportMonthPart] = React.useState(initialMonth)
+  const [[reportYear, reportMonthPart], setPeriod] = React.useState(() =>
+    currentMonthValue().split("-"),
+  )
+  const [wasOpen, setWasOpen] = React.useState(open)
 
-  React.useEffect(() => {
-    if (!open) return
-    const nextReportMonth = currentMonthValue()
-    const [nextYear, nextMonth] = nextReportMonth.split("-")
-    setReportMonth(nextReportMonth)
-    setReportYear(nextYear)
-    setReportMonthPart(nextMonth)
-    setRateMode("auto")
-    setSelectedRateId("")
-    setManualRate("")
-    setNotes("")
-  }, [open])
-
-  React.useEffect(() => {
-    if (!reportYear || !reportMonthPart) return
-    setReportMonth(`${reportYear}-${reportMonthPart}`)
-  }, [reportYear, reportMonthPart])
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setPeriod(currentMonthValue().split("-"))
+      setRateMode("auto")
+      setSelectedRateId("")
+      setManualRate("")
+      setNotes("")
+    }
+  }
+  const reportMonth =
+    /^\d{4}$/.test(reportYear) && reportMonthPart ? `${reportYear}-${reportMonthPart}` : ""
+  const rateMode =
+    requestedRateMode === "manual" && baseCurrency !== "CRC" ? "auto" : requestedRateMode
 
   const eligibleRates = React.useMemo(() => {
     const targetPair =
@@ -131,11 +130,6 @@ export function GenerateReportDialog({
         return right.id - left.id
       })
   }, [baseCurrency, exchangeRates])
-
-  React.useEffect(() => {
-    if (rateMode !== "manual" || baseCurrency === "CRC") return
-    setRateMode("auto")
-  }, [baseCurrency, rateMode])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -159,7 +153,13 @@ export function GenerateReportDialog({
         if (!generating) onOpenChange(next)
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          onReturnFocus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Generar reporte</DialogTitle>
           <DialogDescription>
@@ -173,7 +173,10 @@ export function GenerateReportDialog({
             <div className="space-y-2">
               <Label>Mes de referencia</Label>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
-                <Select value={reportMonthPart} onValueChange={setReportMonthPart}>
+                <Select
+                  value={reportMonthPart}
+                  onValueChange={(month) => setPeriod([reportYear, month])}
+                >
                   <SelectTrigger className="w-full" aria-label="Mes del reporte">
                     <SelectValue placeholder="Elige el mes" />
                   </SelectTrigger>
@@ -192,7 +195,7 @@ export function GenerateReportDialog({
                   maxLength={4}
                   value={reportYear}
                   onChange={(event) =>
-                    setReportYear(event.target.value.replace(/\D/g, "").slice(0, 4))
+                    setPeriod([event.target.value.replace(/\D/g, "").slice(0, 4), reportMonthPart])
                   }
                   placeholder="2026"
                   aria-label="Año del reporte"

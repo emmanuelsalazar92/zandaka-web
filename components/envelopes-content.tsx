@@ -62,6 +62,7 @@ export function EnvelopesContent() {
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.has("accountId"))
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Resolve the initial browser deep link, including the invalid-account state, after hydration.
       setAccountId(dashboardAccountId(params.get("accountId")) ?? "invalid")
   }, [])
   const selected = accountId

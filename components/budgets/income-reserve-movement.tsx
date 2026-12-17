@@ -18,7 +18,6 @@ import { subscriptionChargeId } from "@/lib/budget-subscriptions"
 import { formatIsoDateOnly } from "@/lib/date-only"
 import { detailAmount, type TransactionDetail } from "@/lib/transaction-detail"
 
-
 export type EvidenceKind = "origin" | "transfer" | "fx-debit" | "fx-credit"
 const requirements = {
   origin: { title: "Ingreso en USD", type: "INCOME", currency: "USD", negative: false },
