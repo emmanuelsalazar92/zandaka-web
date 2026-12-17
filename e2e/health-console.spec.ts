@@ -175,3 +175,32 @@ test("access and transport results never present cached checks as current", asyn
     await expect(page.getByText("private fixture")).toHaveCount(0)
   }
 })
+
+test("operator token stays in the console and is cleared on sign-out", async ({
+  page,
+  baseURL,
+}) => {
+  await installSyntheticAPI(page, "current", { origin: baseURL })
+  const token = "A".repeat(43)
+  const requests: (string | undefined)[] = []
+  await page.route(endpoint, (route) => {
+    const authorization = route.request().headers().authorization
+    requests.push(authorization)
+    return authorization === `Bearer ${token}`
+      ? route.fulfill({ json: report(now) })
+      : route.fulfill({ status: 401, json: {} })
+  })
+  await page.goto("/console")
+  await page.getByLabel("Token de operador").fill(token)
+  await page.getByRole("button", { name: "Consultar diagnóstico" }).click()
+  await expect(page.getByText("Servicios operativos", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Actualizar" }).click()
+  await expect.poll(() => requests.length).toBe(3)
+  await page.getByRole("button", { name: "Cerrar acceso de operador" }).click()
+  await expect(page.getByText("Acceso restringido", { exact: true })).toBeVisible()
+  await expect(page.getByLabel("Token de operador")).toHaveValue("")
+  expect(requests).toEqual([undefined, `Bearer ${token}`, `Bearer ${token}`, undefined])
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
+  ).not.toContain(token)
+})

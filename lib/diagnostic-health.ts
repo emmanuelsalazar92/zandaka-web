@@ -87,9 +87,14 @@ export function findCheck(report: DiagnosticReport, id: CheckId) {
   return report.checks.find((check) => check.id === id)
 }
 
-export async function fetchDiagnostics(signal: AbortSignal): Promise<Outcome> {
+export async function fetchDiagnostics(
+  signal: AbortSignal,
+  operatorToken?: string,
+): Promise<Outcome> {
   const response = await fetch("/api/diagnostics/health", {
     cache: "no-store",
+    credentials: "omit",
+    headers: operatorToken ? { Authorization: `Bearer ${operatorToken}` } : undefined,
     signal,
     redirect: "manual",
   })
