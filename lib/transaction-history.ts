@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { budgetCloseCutoff } from "@/lib/budget-plan-close"
 import { dashboardAccountId, dashboardMonthRange } from "@/lib/dashboard-period"
 
 export const emptyHistoryFilters = {
@@ -9,6 +10,7 @@ export const emptyHistoryFilters = {
   type: "ALL",
   accountId: "ALL",
   envelopeId: "ALL",
+  accountEnvelopeId: "",
   amountMin: "",
   amountMax: "",
 }
@@ -23,6 +25,36 @@ export function accountContextHistoryFilters(params: URLSearchParams): HistoryFi
   return accountId && categoryId
     ? { ...emptyHistoryFilters, accountId, envelopeId: categoryId }
     : null
+}
+
+export function budgetTrackingHistoryFilters(params: URLSearchParams): HistoryFilters | null {
+  if (
+    params.get("source") !== "budget-tracking" ||
+    ["month", "accountId", "accountEnvelopeId"].some((key) => params.getAll(key).length !== 1)
+  )
+    return null
+  const accountId = dashboardAccountId(params.get("accountId"))
+  const accountEnvelopeId = dashboardAccountId(params.get("accountEnvelopeId"))
+  if (!accountId || !accountEnvelopeId) return null
+  try {
+    const range = dashboardMonthRange(params.get("month") ?? "")
+    const cutoff = budgetCloseCutoff(params.get("cutoff"))
+    if (
+      params.has("cutoff") &&
+      (params.getAll("cutoff").length !== 1 || !cutoff || cutoff < range.from || cutoff > range.to)
+    )
+      return null
+    return {
+      ...emptyHistoryFilters,
+      dateFrom: range.from,
+      dateTo: cutoff ?? range.to,
+      type: "EXPENSE",
+      accountId,
+      accountEnvelopeId,
+    }
+  } catch {
+    return null
+  }
 }
 
 /** Dashboard links deliberately scope either a month or one account/category. */
@@ -128,6 +160,7 @@ export function historyQuery(
     ["type", "type"],
     ["accountId", "accountId"],
     ["envelopeId", "categoryId"],
+    ["accountEnvelopeId", "accountEnvelopeId"],
     ["keyword", "q"],
     ["amountMin", "amountMin"],
     ["amountMax", "amountMax"],

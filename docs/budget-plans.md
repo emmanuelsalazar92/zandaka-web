@@ -23,6 +23,48 @@ Una respuesta de escritura perdida o inválida muestra **Resultado por confirmar
 
 La identidad mantiene el contrato actual `userId=1`; el módulo no incorpora login. El servidor es la autoridad de saldos, fechas, pertenencia y revisión. La previsualización no garantiza disponibilidad futura: al confirmar se vuelve a validar y el lote es atómico. No hay conversión bancaria, envío de dinero externo ni ejecución programada implícita.
 
+## Guía de inicio de mes
+
+**Revisar sobres** abre con una guía de solo lectura. Las estimaciones siguen el cálculo del borrador vigente y usan la tasa de compra presupuestaria, con margen y redondeo. Los USD a conservar equivalen al ingreso neto menos los USD estimados por convertir e incluyen tanto compromisos en USD como el libre. La distribución prevista a sobres con destino es parte de los compromisos. El colchón en CRC corresponde al contravalor estimado por encima de los compromisos en esa moneda.
+
+Los orígenes y destinos provienen de las cuentas y sobres seleccionados en el plan. Se muestra un dato pendiente cuando falta una referencia o cuando el cálculo es inválido. Un recibo validado confirma cada asignación por ID de línea y de movimiento. La conversión bancaria, su tasa ejecutada y los pagos externos quedan por verificar. Visitar la guía no escribe datos ni modifica el flujo de verificación y asignación. Este cambio de presentación no requiere preparación de base de datos.
+
+## Confirmar movimientos de inicio de mes
+
+En **Revisar sobres**, elige **Vincular movimiento** para consultar la ficha por ID. Puedes buscar esos IDs en Movimientos. Para una conversión hecha en el banco, selecciona la salida en USD y la entrada en CRC. La revisión muestra cuentas, sobres, importes reales y diferencias frente a lo previsto. Al confirmar, la tasa ejecutada se calcula como CRC recibidos ÷ USD entregados. Para un pago externo, selecciona el gasto del sobre correspondiente.
+
+Después de vincular la conversión, puedes revisar el traslado en CRC entre el sobre que recibió el abono y el sobre que abastece las asignaciones en otra cuenta. **Preparar transferencia** abre el compositor con origen, destino e importe previsto. Revisa el importe real antes de guardar. Si se pierde la respuesta, **Recuperar transferencia** reintenta los mismos datos e identifica el mismo movimiento. La acción **Asignar a sobres** conserva el flujo y el recibo de fondeo existente.
+
+Guardar cambios del presupuesto o volver a borrador marca los vínculos de la revisión anterior **Por revisar**. Puedes revisar los movimientos existentes y confirmar sus vínculos en la nueva revisión. Cada comprobante abre la ficha exacta del movimiento. Cambiar de pestaña, abrir un borrador o cerrar la revisión sin confirmar solo hace lecturas.
+
+ZA-120 requiere las imágenes compatibles de web y API y la preparación explícita de `budget_month_start`. La guía de solo lectura sigue disponible si el almacenamiento de vínculos aún no se preparó.
+
+## Seguimiento por sobre · ZA-121
+
+Abre **Seguimiento** en un presupuesto guardado para consultar el mes contable, con filas en CRC y USD por separado. **Planeado** usa la revisión guardada. **Asignado** usa el recibo de esa revisión e indica cuándo se registró, incluso si se hizo después de terminar el mes. **Gastado** suma los débitos de gasto del sobre durante el mes.
+
+**Falta asignar** muestra la parte positiva del plan menos lo asignado. **Restante del plan** resta el gasto al plan y puede ser negativo. **Exceso sobre lo asignado** indica cuánto del gasto supera la asignación confirmada. Un sobre con gasto y sin plan aparece como **Sin plan**. Si el recibo de un plan aplicado no se puede verificar, se muestran los gastos y la asignación como **Por verificar**. Los ingresos, traslados y ajustes quedan fuera del gasto bruto. El registro de presupuestos aún no dispone de un vínculo explícito entre un gasto y su devolución.
+
+**Ver gastos** lleva al período y al sobre exactos en Movimientos y admite sobres hoy inactivos. La ficha de un movimiento sigue mostrando todas sus líneas. Este cambio usa una lectura agregada y no requiere preparar tablas nuevas.
+
+## Previsión y cargos de suscripciones · ZA-122
+
+En **Suscripciones**, guarda una definición reutilizable y elige **Añadir al mes**. El editor muestra el precio con IVA, la venta presupuestaria en cobros USD a CRC, el redondeo al múltiplo de CRC 50 más cercano y la reserva USD a la tasa de compra. Al guardar el mes se conserva una copia de los parámetros. Los cambios al catálogo se aplican al volver a incorporar un servicio. Los borradores siguen usando la cotización que elijas explícitamente para el mes.
+
+En **Vincular cargo**, consulta el ID del movimiento y selecciona la línea del gasto en la cuenta y moneda previstas. También puedes iniciar desde **Vincular a suscripción** en la ficha de un gasto importado y elegir su mes. La revisión muestra la diferencia entre el monto del cargo y la previsión. Confirmar guarda el vínculo a esa línea contable, con la fecha y el importe de la previsión. El mismo identificador de línea no puede confirmar otra previsión. Un cambio a la previsión guardada deja el vínculo **Por revisar**.
+
+ZA-122 requiere preparar explícitamente `subscription_definition` y `subscription_charge` en testing. La edición manual de suscripciones de ZA-97 sigue disponible en **Plan del mes**.
+
+## Reserva de ingresos · ZA-123
+
+En **Ingreso**, abre **Rastrear reserva de ingresos**. Vincula una o varias quincenas por ID de movimiento y línea. Escribe cuánto del crédito irá al mes destino. Para anotar un traslado elige el movimiento USD a USD. Para una conversión elige la salida USD y la entrada CRC registradas y escribe qué parte de la reserva se convirtió. Registra los pasos en su orden contable.
+
+**Aún reservado** muestra lo que queda del tramo en USD. **Libre para reservar** muestra qué parte del crédito quedó sin asignar entre meses. Marca **Ubicación por verificar** si falta evidencia de un traslado. La disponibilidad bancaria queda desconocida. Puedes corregir o quitar la anotación y guardar de nuevo. Este flujo no mueve dinero ni modifica el libro.
+
+## Panel del listado
+
+El listado en /budgets usa el mismo ancho, márgenes y superficie Marea de Conciliación. El panel reúne las acciones, el acceso histórico, los estados de carga y error, las filas y la paginación. La prueba visual compara ambas rutas en claro y oscuro a 390 y 1440 px.
+
 ## Precisión y accesibilidad
 
 Los cálculos usan Decimal con 60 dígitos de precisión y cadenas de resultados. El formateo a dos decimales es el último paso de presentación. Los pagos a sobres se liquidan a centavos HALF_UP; el porcentaje conserva precisión intermedia y su explicación muestra el valor anterior. La reserva y el libre pueden tener más precisión que su etiqueta de pantalla. El [contrato API](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/budget-plans.md) documenta las fórmulas y los límites.
@@ -36,3 +78,11 @@ El orden DOM sigue encabezado, neto, pestañas, contenido y resumen del día 1. 
 - `e2e/budget-plan.spec.ts`: matriz de lectura/accesibilidad, creación, guardado, copia, preparación, confirmación, pérdida de respuesta y recuperación sin duplicación. Usa API simulada sintética; las pruebas HTTP reales y de atomicidad están en la API.
 
 Requiere imágenes compatibles web/API y la tabla auxiliar **`budget_plan`** preparada explícitamente; `transfer_request` sigue siendo necesario para asignar. Si falta preparación se muestra un estado indisponible con reintento, sin simular éxito ni volver al fondeo anterior. **Ambas tablas quedaron preparadas/verificadas en la [entrega real del 5 de noviembre](deployments/2026-11-05-testing.md).** Para otro bloque seguir [la guía de despliegue API](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/deploy-testing.md): la ampliación del worker y la aceptación Windows están completas; crear un plan nuevo con perfil `za90-za97` y verificar compatibilidad después del backup. La aceptación previa no había preparado DB ni desplegado. Publicar imágenes tampoco lo hace.
+
+## Cierre mensual (ZA-124)
+
+Desde **Seguimiento por sobre**, selecciona **Revisar cierre**. La revisión muestra el mes, el corte contable de Costa Rica, la hora de consulta y el saldo por moneda, con desglose por sobre. El saldo proviene del libro al corte para las cuentas activas incluidas. Los pendientes distinguen las conciliaciones abiertas de las que hacen falta y explican las diferencias en los sobres.
+
+Los enlaces a Conciliación conservan cuenta, corte y ficha cuando corresponde. Los enlaces a Movimientos acotan los gastos al sobre, la cuenta y el período hasta el corte. Ambos ofrecen **Volver al cierre** para regresar al mismo presupuesto. **Por verificar** indica que falta evidencia. **Al día** se reserva para meses pasados con revisión completa y sin pendientes.
+
+La consulta es de solo lectura y requiere versiones compatibles de web y API. ZA-124 usa el esquema existente.

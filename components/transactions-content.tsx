@@ -52,6 +52,7 @@ import {
   emptyHistoryFilters,
   dashboardHistoryFilters,
   accountContextHistoryFilters,
+  budgetTrackingHistoryFilters,
   reconciliationHistoryFilters,
   historyFilterError,
   type HistoryFilters,
@@ -72,8 +73,11 @@ interface TransactionLine {
 }
 
 const API_BASE_URL = "/api"
-export function TransactionsContent() {
-  const [detailId, setDetailId] = React.useState<number | null>(null)
+export function TransactionsContent({
+  initialMovementId,
+  closingReturn,
+}: { initialMovementId?: number; closingReturn?: string | null } = {}) {
+  const [detailId, setDetailId] = React.useState<number | null>(initialMovementId ?? null)
   const detailTrigger = React.useRef<HTMLButtonElement | null>(null)
   const historyTitle = React.useRef<HTMLHeadingElement>(null)
   const [isCreateOpen, setIsCreateOpen] = React.useState(false)
@@ -128,6 +132,7 @@ export function TransactionsContent() {
       setDetailId(Number(importedMovement))
     }
     const initial =
+      budgetTrackingHistoryFilters(params) ??
       reconciliationHistoryFilters(params) ??
       dashboardHistoryFilters(params) ??
       accountContextHistoryFilters(params)
@@ -339,6 +344,7 @@ export function TransactionsContent() {
     if (filters.type !== "ALL") count++
     if (filters.accountId !== "ALL") count++
     if (filters.envelopeId !== "ALL") count++
+    if (filters.accountEnvelopeId) count++
     if (filters.amountMin) count++
     if (filters.amountMax) count++
     return count
@@ -381,15 +387,20 @@ export function TransactionsContent() {
                   (envelopesByAccount[filters.accountId]?.find(
                     (envelope) => String(envelope.categoryId) === value,
                   )?.name ?? "#" + value)
-                : key === "keyword"
-                  ? '"' + value + '"'
-                  : (key === "amountMin" ? "Mínimo: " : "Máximo: ") + value
+                : key === "accountEnvelopeId"
+                  ? "Sobre: " +
+                    (envelopesByAccount[filters.accountId]?.find(
+                      (envelope) => String(envelope.id) === value,
+                    )?.name ?? "#" + value)
+                  : key === "keyword"
+                    ? '"' + value + '"'
+                    : (key === "amountMin" ? "Mínimo: " : "Máximo: ") + value
     return [{ key, label }]
   })
   const removeFilter = (key: string) => {
     const reset = {
       [key]: emptyHistoryFilters[key as keyof HistoryFilters],
-      ...(key === "accountId" ? { envelopeId: "ALL" } : {}),
+      ...(key === "accountId" ? { envelopeId: "ALL", accountEnvelopeId: "" } : {}),
     }
     setFilters((current) => ({ ...current, ...reset }))
     setDraftFilters((current) => ({ ...current, ...reset }))
@@ -531,6 +542,11 @@ export function TransactionsContent() {
         actionsLabel="Acciones de movimientos"
         data-testid="transactions-header"
       >
+        {closingReturn && (
+          <Button variant="outline" asChild>
+            <Link href={closingReturn}>Volver al cierre</Link>
+          </Button>
+        )}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:justify-end">
           <Button
             variant="outline"
@@ -1011,7 +1027,12 @@ export function TransactionsContent() {
                     <Select
                       value={draftFilters.accountId}
                       onValueChange={(value) =>
-                        setDraftFilters({ ...draftFilters, accountId: value, envelopeId: "ALL" })
+                        setDraftFilters({
+                          ...draftFilters,
+                          accountId: value,
+                          envelopeId: "ALL",
+                          accountEnvelopeId: "",
+                        })
                       }
                       disabled={accountsLoading || activeAccounts.length === 0}
                     >
@@ -1056,9 +1077,18 @@ export function TransactionsContent() {
                       Sobre
                     </Label>
                     <Select
-                      value={draftFilters.envelopeId}
+                      value={
+                        draftFilters.accountEnvelopeId
+                          ? "tracked-envelope"
+                          : draftFilters.envelopeId
+                      }
                       onValueChange={(value) =>
-                        setDraftFilters({ ...draftFilters, envelopeId: value })
+                        value !== "tracked-envelope" &&
+                        setDraftFilters({
+                          ...draftFilters,
+                          envelopeId: value,
+                          accountEnvelopeId: "",
+                        })
                       }
                       disabled={
                         draftFilters.accountId === "ALL" ||
@@ -1079,6 +1109,11 @@ export function TransactionsContent() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="ALL">Todos los sobres</SelectItem>
+                        {draftFilters.accountEnvelopeId && (
+                          <SelectItem value="tracked-envelope">
+                            Sobre de seguimiento #{draftFilters.accountEnvelopeId}
+                          </SelectItem>
+                        )}
                         {(envelopesByAccount[draftFilters.accountId] || []).map((env) => (
                           <SelectItem key={env.categoryId} value={env.categoryId.toString()}>
                             {env.name}

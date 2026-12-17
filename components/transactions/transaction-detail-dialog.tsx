@@ -1,6 +1,7 @@
 "use client"
 
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, LockKeyhole } from "lucide-react"
+import Link from "next/link"
 import * as React from "react"
 
 import {
@@ -426,6 +427,13 @@ export function TransactionDetailDialog({
         )}
         {!review && (
           <DialogFooter className="sticky bottom-0 min-w-0 border-t bg-card pt-3">
+            {!readOnly && detail?.type === "EXPENSE" && userId && link?.state !== "linked" && (
+              <Button asChild variant="ghost">
+                <Link href={`/budgets?subscriptionCharge=${detail.id}`}>
+                  Vincular a suscripción
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" onClick={onClose}>
               Volver al historial
             </Button>

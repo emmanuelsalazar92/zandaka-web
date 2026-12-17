@@ -10,7 +10,7 @@ import { Feedback, LoadingState } from "@/components/ui/feedback"
 import { calculateBudgetPlan } from "@/lib/budget-plan"
 import {
   PlanApiError,
-  parseSavedPlan,
+  parseSavedPlanForRead,
   planRequest,
   type SavedBudgetPlan,
 } from "@/lib/budget-plan-api"
@@ -24,7 +24,7 @@ export const planMonth = (value: string) =>
   new Intl.DateTimeFormat("es-CR", { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${value}-01T12:00:00Z`),
   )
-export function BudgetPlansList() {
+export function BudgetPlansList({ subscriptionCharge }: { subscriptionCharge?: number } = {}) {
   const [page, setPage] = React.useState(1),
     [reload, setReload] = React.useState(0)
   const request = `${page}:${reload}`
@@ -52,7 +52,7 @@ export function BudgetPlansList() {
           result.totalPages < 0
         )
           throw new Error()
-        const plans = result.items.map((item) => parseSavedPlan(item))
+        const plans = result.items.map((item) => parseSavedPlanForRead(item))
         if (!controller.signal.aborted)
           setResult({ request, plans, pages: Math.max(1, result.totalPages) })
       })
@@ -71,7 +71,7 @@ export function BudgetPlansList() {
     return () => controller.abort()
   }, [page, request])
   return (
-    <div className={`marea-surface ${styles.page}`}>
+    <div className={`marea-surface rounded-2xl bg-background p-3 sm:p-5 ${styles.page}`}>
       <PageHeader
         title="Presupuestos"
         description="Prepara el mes y distribuye tu dinero a sobres."
@@ -119,7 +119,11 @@ export function BudgetPlansList() {
             {plans.map((plan) => {
               const calculation = calculateBudgetPlan(plan.document)
               return (
-                <Link className={styles.planCard} key={plan.id} href={`/budgets/plans/${plan.id}`}>
+                <Link
+                  className={styles.planCard}
+                  key={plan.id}
+                  href={`/budgets/plans/${plan.id}${subscriptionCharge ? `?subscriptionCharge=${subscriptionCharge}` : ""}`}
+                >
                   <div>
                     <span className={styles.eyebrow}>
                       {plan.status === "draft"

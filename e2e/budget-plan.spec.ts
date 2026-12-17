@@ -2,12 +2,15 @@ import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
 import { calculateBudgetPlan } from "../lib/budget-plan"
+import { formatPlanMoney } from "../lib/budget-plan-view"
 import { exampleSavedPlan, planId, planOptions } from "../tests/fixtures/budget-plan"
 
 import { installSyntheticAPI } from "./fixtures"
 
+import type { MonthStart } from "../lib/budget-month-start"
 import type { BudgetPlanDocument } from "../lib/budget-plan"
 import type { FundingPreview } from "../lib/budget-plan-api"
+import type { SubscriptionCatalogItem, SubscriptionOccurrence } from "../lib/budget-subscriptions"
 
 test.beforeEach(async ({ page }) => {
   // Localhost is a secure context; reproduce the capability of the real LAN HTTP origin.
@@ -24,9 +27,86 @@ type Mode =
   | "malformed-fund"
   | "rejected-fund"
   | "missing-setup"
-async function fixture(page: Page, mode: Mode = "success") {
+
+test("monthly close shows cutoff evidence and keeps the context when reviewing expenses", async ({
+  page,
+  baseURL,
+}) => {
+  await installSyntheticAPI(page, "current", { origin: baseURL })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const closePath = `/budgets/plans/${planId}/close-review`
+  const envelope = {
+    accountId: 1,
+    accountName: "Cuenta sintética",
+    envelopeId: 2,
+    categoryName: "Casa",
+    currency: "CRC",
+  }
+  let available = true
+  await page.route("**/api/budget-plans/*/close-review?*", (route) =>
+    route.fulfill({
+      json: {
+        planId,
+        month: "2025-01",
+        from: "2025-01-01",
+        to: "2025-01-31",
+        cutoff: "2025-01-31",
+        reviewedAt: "2025-02-01T10:00:00.000Z",
+        state: "past",
+        balances: {
+          totals: [{ currency: "CRC", amount: "40" }],
+          envelopes: [{ ...envelope, amount: "40" }],
+        },
+        reconciliations: available
+          ? [
+              {
+                id: 1,
+                name: envelope.accountName,
+                currency: "CRC",
+                status: "open",
+                reconciliationId: 3,
+                date: "2025-01-31",
+              },
+            ]
+          : null,
+        differences: {
+          rows: [{ ...envelope, kind: "overspent", amount: "5" }],
+          unmappedCount: 0,
+          unverified: false,
+          planIncomplete: false,
+        },
+      },
+    }),
+  )
+  await page.goto(closePath)
+  await expect(page.getByText("Con pendientes", { exact: true })).toBeVisible()
+  await expect(page.getByText(formatPlanMoney("40", "CRC"), { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: "Revisar conciliación de Cuenta sintética" }),
+  ).toHaveAttribute(
+    "href",
+    `/reconciliation?source=budget-close&accountId=1&cutoff=2025-01-31&closePlan=${planId}&reconciliationId=3`,
+  )
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByRole("link", { name: /Ver gastos de Casa/ }).click()
+  await expect(page).toHaveURL(/accountId=1&accountEnvelopeId=2&cutoff=2025-01-31/)
+  await page.getByRole("link", { name: "Volver al cierre" }).click()
+  await expect(page).toHaveURL(closePath)
+  await expect(page.getByText("Con pendientes", { exact: true })).toBeVisible()
+  available = false
+  await page.getByRole("button", { name: "Actualizar revisión" }).click()
+  await expect(page.getByText("Por verificar", { exact: true }).first()).toBeVisible()
+  await expect(page.getByText("Al día", { exact: true })).toHaveCount(0)
+})
+
+async function fixture(
+  page: Page,
+  mode: Mode = "success",
+  initial = exampleSavedPlan(),
+  options = planOptions,
+) {
   await installSyntheticAPI(page)
-  let current = exampleSavedPlan(),
+  let current = initial,
     saveCount = 0,
     fundCount = 0,
     posted = 0
@@ -35,8 +115,8 @@ async function fixture(page: Page, mode: Mode = "success") {
     const values = calculateBudgetPlan(current.document)
     const transfers = values.lines.map((line) => {
       const original = current.document.lines.find((l) => l.id === line.id)!
-      const target = planOptions.envelopes.find((e) => e.id === original.targetEnvelopeId)!
-      const source = planOptions.envelopes.find(
+      const target = options.envelopes.find((e) => e.id === original.targetEnvelopeId)!
+      const source = options.envelopes.find(
         (e) =>
           e.id ===
           current.document.sources.find((s) => s.accountId === target.accountId)?.envelopeId,
@@ -71,7 +151,7 @@ async function fixture(page: Page, mode: Mode = "success") {
         json: { error: { code: "FEATURE_NOT_READY", message: "private server path" } },
       })
     if (req.method() === "GET") {
-      if (path === "/options") return route.fulfill({ json: planOptions })
+      if (path === "/options") return route.fulfill({ json: options })
       if (path === "")
         return route.fulfill({
           json: { items: [current], page: 1, pageSize: 20, total: 1, totalPages: 1 },
@@ -158,7 +238,15 @@ async function fixture(page: Page, mode: Mode = "success") {
       if (mode === "lost-fund" && fundCount === 1) return route.abort("failed")
       if (mode === "malformed-fund" && fundCount === 1)
         return route.fulfill({
-          json: { ...current, receipt: { ...current.receipt, transactions: [] } },
+          json: {
+            ...current,
+            receipt: {
+              ...current.receipt!,
+              transactions: current.receipt!.transactions.map((transaction, index) =>
+                index === 0 ? { ...transaction, lineId: crypto.randomUUID() } : transaction,
+              ),
+            },
+          },
         })
       return route.fulfill({ json: current })
     }
@@ -183,6 +271,46 @@ async function fixture(page: Page, mode: Mode = "success") {
 async function open(page: Page) {
   await page.goto(`/budgets/plans/${planId}`)
   await expect(page.getByRole("heading", { name: "Tu distribución", exact: true })).toBeVisible()
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`budget list uses the shared panel ${colorScheme}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme })
+    await fixture(page)
+    const panel = page.getByRole("main").locator(".marea-surface").first()
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto("/reconciliation")
+      await expect(page.getByRole("heading", { name: "Conciliación", exact: true })).toBeVisible()
+      const reference = (await panel.boundingBox())!
+      await page.goto("/budgets")
+      const row = panel.getByRole("link", { name: /noviembre de 2026/i })
+      await expect(row).toBeVisible()
+      await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${colorScheme}\\b`))
+      await page.screenshot({ path: info.outputPath(`presupuestos-${width}.png`) })
+      const list = (await panel.boundingBox())!
+      expect(list.x).toBe(reference.x)
+      expect(list.width).toBe(reference.width)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      expect
+        .soft(await panel.evaluate((element) => getComputedStyle(element).backgroundColor))
+        .not.toBe("rgba(0, 0, 0, 0)")
+      await expect(panel.getByRole("link", { name: "Nuevo presupuesto" })).toHaveAttribute(
+        "href",
+        "/budgets/plans/new",
+      )
+      await expect(
+        panel.getByRole("link", { name: "Consultar presupuestos anteriores" }),
+      ).toHaveAttribute("href", "/budgets/legacy")
+      await expect(panel.getByRole("link", { name: "Gestionar categorías" })).toBeVisible()
+      await expect(panel.getByRole("button", { name: "Actualizar" })).toBeEnabled()
+      await expect(panel.getByText("Página 1 de 1")).toBeVisible()
+      await row.click()
+      await expect(
+        page.getByRole("heading", { name: "Tu distribución", exact: true }),
+      ).toBeVisible()
+    }
+  })
 }
 async function prepared(page: Page) {
   await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
@@ -367,6 +495,537 @@ test("a lost save is recovered by querying the same plan rather than creating an
   expect(state.saves).toBe(1)
   expect(state.saved.document.exchange.margin).toBe("3")
 })
+test("the month-start guide follows the draft and stays read-only", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  const initial = exampleSavedPlan()
+  const doc = initial.document
+  initial.document = {
+    ...doc,
+    incomeMode: "net",
+    income: { ...doc.income, net: "1000" },
+    retainedAccountId: null,
+    exchange: { ...doc.exchange, source: "Grupo Mutual", margin: "0" },
+    lines: [
+      { ...doc.lines[0], amount: "200000" },
+      { ...doc.lines[1], kind: "fixed", currency: "CRC", amount: "100000" },
+      { ...doc.lines[3], amount: "100" },
+    ],
+  }
+  initial.calculation = calculateBudgetPlan(initial.document)
+  const institutions = new Map([
+    [1, "Grupo Mutual"],
+    [2, "Grupo Mutual"],
+    [3, "BAC Credomatic"],
+  ])
+  const options = {
+    accounts: planOptions.accounts.map((account) => ({
+      ...account,
+      institutionName: institutions.get(account.id)!,
+    })),
+    envelopes: planOptions.envelopes.map((envelope) => ({
+      ...envelope,
+      institutionName: institutions.get(envelope.accountId)!,
+    })),
+  }
+  const state = await fixture(page, "success", initial, options)
+  const tab = page.getByRole("tab", { name: "Revisar sobres", exact: true })
+  const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
+  const metric = (name: string) => guide.locator("dl > div").filter({ hasText: name }).locator("dd")
+  await open(page)
+  await tab.click()
+  for (const [label, value, currency] of [
+    ["USD estimados por convertir", "600", "USD"],
+    ["CRC estimados por recibir", "300000", "CRC"],
+    ["USD a conservar", "400", "USD"],
+    ["Compromisos y pagos en CRC", "300000", "CRC"],
+    ["CRC a distribuir a sobres con destino", "300000", "CRC"],
+    ["Colchón previsto en CRC", "0", "CRC"],
+    ["Comprometidos en USD", "100", "USD"],
+    ["Libres del plan", "300", "USD"],
+  ]) {
+    await expect(metric(label)).toHaveText(formatPlanMoney(value, currency))
+  }
+  await expect(guide.getByText("Pendiente · Por confirmar", { exact: true })).toBeVisible()
+  await expect(guide.getByText(/Pagos CRC · Grupo Mutual.*Destino: Casa/)).toBeVisible()
+  await expect(guide.getByText(/Tarjeta CRC · BAC Credomatic.*Destino: Personal/)).toBeVisible()
+  await expect(metric("Tasa ejecutada")).toHaveText("Por verificar")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  const exchange = page.getByRole("tab", { name: "Tipo de cambio", exact: true })
+  await exchange.click()
+  const buy = page.getByLabel("Compra · CRC por USD", { exact: true })
+  await buy.fill("450")
+  await tab.click()
+  await expect(metric("USD estimados por convertir")).toHaveText(formatPlanMoney("667.22"))
+  await expect(metric("USD a conservar")).toHaveText(formatPlanMoney("332.78"))
+  await expect(metric("Colchón previsto en CRC")).toHaveText(formatPlanMoney("250", "CRC"))
+  await exchange.click()
+  await buy.fill("")
+  await tab.click()
+  await expect(metric("USD estimados por convertir")).toHaveText("Por confirmar")
+  await expect(metric("CRC a distribuir a sobres con destino")).toHaveText("Por confirmar")
+  await page.reload()
+  await tab.click()
+  await expect(guide).toBeVisible()
+  expect(state.bodies).toHaveLength(0)
+})
+
+test("month-start reviews the actual conversion and recovers the same transfer after a lost response", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  const initial = exampleSavedPlan()
+  const doc = initial.document
+  initial.document = {
+    ...doc,
+    exchange: { ...doc.exchange, buy: "434", margin: "0" },
+    lines: [{ ...doc.lines[0], amount: "260400", targetEnvelopeId: 32 }],
+  }
+  initial.calculation = calculateBudgetPlan(initial.document)
+  const existing = await fixture(page, "success", initial)
+  const data: MonthStart = {
+    planId,
+    revision: initial.revision,
+    detachedCount: 0,
+    steps: [
+      {
+        key: "fx",
+        kind: "fx",
+        label: "Conversión USD a CRC",
+        planned: "600",
+        currency: "USD",
+        fromAccountId: 1,
+        fromEnvelopeId: null,
+        toAccountId: null,
+        toEnvelopeId: null,
+        evidence: null,
+      },
+    ],
+  }
+  const movements = [
+    {
+      id: 71,
+      date: "2026-11-01",
+      accountId: 1,
+      accountName: "Reserva USD",
+      envelopeId: 11,
+      amount: "600",
+      currency: "USD",
+    },
+    {
+      id: 72,
+      date: "2026-11-01",
+      accountId: 2,
+      accountName: "Pagos CRC",
+      envelopeId: 21,
+      amount: "262000",
+      currency: "CRC",
+    },
+  ] as const
+  await page.route(/\/api\/transactions\/(71|72)\?/, (route) => {
+    const movement = route.request().url().includes("/71?") ? movements[0] : movements[1]
+    const expense = movement.id === 71
+    return route.fulfill({
+      json: {
+        id: movement.id,
+        userId: 1,
+        type: expense ? "EXPENSE" : "INCOME",
+        description: expense ? "Salida bancaria" : "Abono bancario",
+        date: movement.date,
+        createdAt: null,
+        correction: { available: false, reason: "NO_AUDITED_CORRECTION_FLOW" },
+        lines: [
+          {
+            id: movement.id,
+            accountId: movement.accountId,
+            accountName: movement.accountName,
+            accountCurrency: movement.currency,
+            institutionName: "Banco de ejemplo",
+            envelopeId: movement.envelopeId,
+            categoryName: "Disponible",
+            envelopeActive: true,
+            amount: Number(movement.amount) * (expense ? -1 : 1),
+          },
+        ],
+      },
+    })
+  })
+  await page.route(/\/api\/reports\/envelope-balances\?/, (route) => {
+    const accountId = Number(new URL(route.request().url()).searchParams.get("accountId"))
+    return route.fulfill({
+      json: planOptions.envelopes
+        .filter((e) => e.accountId === accountId)
+        .map((e) => ({ envelopeId: e.id, categoryName: e.categoryName })),
+    })
+  })
+  let links = 0
+  let posts = 0
+  let original: unknown
+  await page.route(/\/api\/budget-plans\/[^/]+\/month-start(?:\?|\/)/, async (route) => {
+    const req = route.request()
+    if (req.method() === "GET") return route.fulfill({ json: data })
+    if (req.method() === "PUT") {
+      links++
+      const body = req.postDataJSON()
+      expect(body.movementIds).toEqual([71, 72])
+      data.steps[0].evidence = { current: true, rate: "436.666667", movements: [...movements] }
+      data.steps.push({
+        key: "transfer:3",
+        kind: "transfer",
+        label: "Traslado de fondos en CRC",
+        planned: "260400",
+        currency: "CRC",
+        fromAccountId: 2,
+        fromEnvelopeId: 21,
+        toAccountId: 3,
+        toEnvelopeId: 31,
+        evidence: null,
+      })
+      return route.fulfill({ json: data })
+    }
+    posts++
+    const body = req.postDataJSON()
+    const t = body.transfer
+    if (posts === 1) {
+      original = body
+      data.steps[1].evidence = {
+        current: true,
+        rate: null,
+        movements: [
+          { ...movements[1], id: 80, amount: String(t.amount), date: t.date },
+          {
+            ...movements[1],
+            id: 80,
+            accountId: 3,
+            accountName: "Tarjeta CRC",
+            envelopeId: 31,
+            amount: String(t.amount),
+            date: t.date,
+          },
+        ],
+      }
+      return route.abort("failed")
+    }
+    expect(body).toEqual(original)
+    return route.fulfill({
+      json: {
+        transaction: {
+          id: 80,
+          userId: 1,
+          type: "TRANSFER",
+          description: t.description,
+          date: t.date,
+        },
+        lines: [
+          { ...t.from, amount: -t.amount },
+          { ...t.to, amount: t.amount },
+        ],
+      },
+    })
+  })
+  await open(page)
+  const tab = page.getByRole("tab", { name: "Revisar sobres", exact: true })
+  await tab.click()
+  const link = page.getByRole("button", { name: "Vincular movimiento", exact: true })
+  await link.click()
+  await page.getByRole("button", { name: "Cerrar", exact: true }).last().click()
+  expect(links).toBe(0)
+  await link.click()
+  let dialog = page.getByRole("dialog")
+  await dialog.getByLabel("ID de salida en USD").fill("71")
+  await dialog.getByLabel("ID de entrada en CRC").fill("72")
+  await dialog.getByRole("button", { name: "Revisar movimientos" }).click()
+  await expect(
+    dialog.getByText("Los importes reales difieren del plan.", { exact: false }),
+  ).toBeVisible()
+  expect(links).toBe(0)
+  await dialog.getByRole("button", { name: "Confirmar vínculo" }).click()
+  await expect(page.getByText(/Conversión registrada.*262/)).toBeVisible()
+  expect(links).toBe(1)
+  await page.getByRole("button", { name: "Preparar transferencia" }).click()
+  dialog = page.getByRole("dialog")
+  await expect(dialog.getByLabel("Importe en CRC")).toHaveValue("260400")
+  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click()
+  expect(posts).toBe(0)
+  await page.getByRole("button", { name: "Preparar transferencia" }).click()
+  await dialog.getByRole("button", { name: "Guardar transferencia" }).click()
+  await expect(dialog.getByText("Transferencia por confirmar", { exact: true })).toBeVisible()
+  await page.reload()
+  await tab.click()
+  await page.getByRole("button", { name: "Recuperar transferencia" }).click()
+  await dialog.getByRole("button", { name: "Reintentar transferencia" }).click()
+  await expect(
+    page.getByRole("link", { name: "Movimiento #80", exact: true }).first(),
+  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Recuperar transferencia" })).toHaveCount(0)
+  await page.getByRole("link", { name: "Movimiento #71", exact: true }).click()
+  await expect(page.getByRole("dialog").getByText("Salida bancaria", { exact: true })).toBeVisible()
+  expect(posts).toBe(2)
+  expect(existing.bodies).toHaveLength(0)
+})
+
+test("subscription forecast copies the catalog and links the selected imported expense line", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.emulateMedia({ colorScheme: "dark" })
+  const initial = exampleSavedPlan()
+  initial.document.exchange = { ...initial.document.exchange, buy: "434", sell: "468", margin: "0" }
+  initial.document.lines = []
+  initial.calculation = calculateBudgetPlan(initial.document)
+  const state = await fixture(page, "success", initial)
+  let item: SubscriptionCatalogItem | undefined
+  let receipt: SubscriptionOccurrence["receipt"] = null
+  let links = 0
+  await page.route(/\/api\/budget-plans\/subscriptions(?:\?|\/)/, async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { items: item ? [item] : [] } })
+    const payload = route.request().postDataJSON()
+    const id = new URL(route.request().url()).pathname.split("/").at(-1)!
+    item = { id, revision: payload.revision + 1, definition: payload.definition }
+    return route.fulfill({ json: item })
+  })
+  await page.route(/\/api\/budget-plans\/[^/]+\/subscriptions(?:\?|\/)/, async (route) => {
+    const current = state.saved
+    const doc = current.document
+    const line = doc.lines[0]
+    const calc = current.calculation
+    const value = calc.lines[0]
+    const forecast = line && {
+      lineId: line.id,
+      name: line.name,
+      originalAmount: line.amount,
+      originalCurrency: line.currency,
+      iva: line.iva,
+      currency: line.payCurrency,
+      roundUsd: line.roundUsd,
+      source: line.subscriptionSource ?? null,
+      engineVersion: 1 as const,
+      buy: calc.buy,
+      sell: calc.sell,
+      quoteSource: doc.exchange.source,
+      quoteDate: doc.exchange.date,
+      envelopeId: line.targetEnvelopeId,
+      accountId: 3,
+      accountName: "Tarjeta CRC",
+      categoryName: "Suscripción",
+      planned: value.payAmount,
+      reserveUsd: value.reserveUsd,
+      explanation: value.explanation,
+    }
+    if (route.request().method() === "PUT") {
+      const payload = route.request().postDataJSON()
+      expect(payload).toEqual({
+        userId: 1,
+        revision: current.revision,
+        transactionId: 92,
+        transactionLineId: 921,
+      })
+      links++
+      receipt = {
+        transactionId: 92,
+        transactionLineId: 921,
+        date: "2026-11-10",
+        description: "Cargo de streaming",
+        amount: "8100",
+        difference: "150",
+        current: true,
+        forecast,
+      }
+    }
+    return route.fulfill({
+      json: {
+        planId,
+        revision: current.revision,
+        month: doc.month,
+        detachedCount: 0,
+        occurrences: forecast ? [{ ...forecast, receipt }] : [],
+      },
+    })
+  })
+  await page.route(/\/api\/transactions\/92\?/, (route) =>
+    route.fulfill({
+      json: {
+        id: 92,
+        userId: 1,
+        date: "2026-11-10",
+        description: "Cargo de streaming",
+        createdAt: null,
+        type: "EXPENSE",
+        correction: { available: false, reason: "NO_AUDITED_CORRECTION_FLOW" },
+        lines: [
+          {
+            id: 921,
+            accountId: 3,
+            accountName: "Tarjeta CRC",
+            accountCurrency: "CRC",
+            institutionName: "Banco de ejemplo",
+            envelopeId: 33,
+            categoryName: "Suscripción",
+            envelopeActive: true,
+            amount: -8100,
+          },
+          {
+            id: 922,
+            accountId: 2,
+            accountName: "Pagos CRC",
+            accountCurrency: "CRC",
+            institutionName: "Banco de ejemplo",
+            envelopeId: 22,
+            categoryName: "Casa",
+            envelopeActive: true,
+            amount: -8100,
+          },
+        ],
+      },
+    }),
+  )
+  await open(page)
+  await page.getByRole("tab", { name: "Suscripciones" }).click()
+  await page.getByRole("button", { name: "Nueva suscripción" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Nombre del servicio").fill("Streaming sintético")
+  await dialog.getByLabel("Precio original").fill("14.99")
+  await dialog.getByRole("button", { name: "Guardar suscripción" }).click()
+  await page.getByRole("button", { name: "Añadir Streaming sintético al mes" }).click()
+  await dialog.getByText("Ver cálculo y redondeo", { exact: true }).click()
+  await expect(dialog.getByText(/468 = CRC 7927\.3116/)).toBeVisible()
+  await dialog.getByLabel("Sobre de destino", { exact: true }).selectOption("33")
+  await dialog.getByRole("button", { name: "Actualizar plan" }).click()
+  await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
+  await expect(page.getByText(formatPlanMoney("7950", "CRC"), { exact: true }).last()).toBeVisible()
+  expect(state.saved.document.lines[0].subscriptionSource?.revision).toBe(1)
+  await page.getByRole("button", { name: "Editar suscripción Streaming sintético" }).click()
+  await dialog.getByLabel("Precio original").fill("20")
+  await dialog.getByRole("button", { name: "Guardar suscripción" }).click()
+  await expect(page.getByText(formatPlanMoney("7950", "CRC"), { exact: true }).last()).toBeVisible()
+  await expect(page.getByText(/20,00 · IVA 13 %/)).toBeVisible()
+  expect(state.saved.document.lines[0].amount).toBe("14.99")
+  await page.goto("/transactions?movementId=92")
+  await dialog.getByRole("link", { name: "Vincular a suscripción" }).click()
+  await page.getByRole("link", { name: /noviembre de 2026/i }).click()
+  await page.getByRole("button", { name: "Vincular cargo" }).click()
+  await expect(dialog.getByLabel("ID del movimiento")).toHaveValue("92")
+  await dialog.getByRole("button", { name: "Revisar cargo" }).click()
+  await expect(dialog.getByRole("radio", { name: /Pagos CRC/ })).toBeDisabled()
+  await expect(dialog.getByText(/Diferencia.*150/)).toBeVisible()
+  expect(links).toBe(0)
+  await dialog.getByRole("button", { name: "Confirmar cargo" }).click()
+  await expect(page.getByRole("link", { name: "Movimiento #92", exact: true })).toBeVisible()
+  expect(links).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()
+  expect(a11y.violations.map((violation) => violation.id)).toEqual([])
+})
+
+test("income reserve links a USD credit and transfer without posting movements", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  const state = await fixture(page)
+  let writes = 0
+  let annotations: unknown[] = []
+  const data = () => ({
+    planId,
+    planRevision: 1,
+    revision: writes,
+    month: "2026-11",
+    incomeMonth: "2026-05",
+    annotations,
+    traces: writes
+      ? [
+          {
+            lineId: 101,
+            date: "2026-05-15",
+            description: "Ingreso sintético",
+            originAccount: "BAC USD",
+            credit: "1000",
+            free: "300",
+            converted: "0",
+            remaining: "700",
+            locations: [{ accountId: 4, accountName: "Grupo Mutual USD", amount: "700" }],
+          },
+        ]
+      : [],
+  })
+  await page.route(/\/api\/budget-plans\/[^/]+\/income-reserve\?/, (route) => {
+    if (route.request().method() === "PUT") {
+      const payload = route.request().postDataJSON()
+      expect(payload.annotations).toEqual([
+        {
+          origin: { transactionId: 91, lineId: 101 },
+          amount: "700",
+          locationUnverified: false,
+          events: [
+            {
+              kind: "transfer",
+              debit: { transactionId: 92, lineId: 201 },
+              credit: { transactionId: 92, lineId: 202 },
+              amount: "700",
+            },
+          ],
+        },
+      ])
+      annotations = payload.annotations
+      writes++
+    }
+    return route.fulfill({ json: data() })
+  })
+  await page.route(/\/api\/transactions\/(91|92)\?/, (route) => {
+    const origin = route.request().url().includes("/91?")
+    const makeLine = (id: number, accountId: number, accountName: string, amount: number) => ({
+      id,
+      accountId,
+      accountName,
+      accountCurrency: "USD",
+      institutionName: "Banco sintético",
+      envelopeId: id,
+      categoryName: "Disponible",
+      envelopeActive: true,
+      amount,
+    })
+    return route.fulfill({
+      json: {
+        id: origin ? 91 : 92,
+        userId: 1,
+        date: origin ? "2026-05-15" : "2026-06-01",
+        description: origin ? "Ingreso sintético" : "Traslado sintético",
+        type: origin ? "INCOME" : "TRANSFER",
+        createdAt: null,
+        correction: { available: false, reason: "NO_AUDITED_CORRECTION_FLOW" },
+        lines: origin
+          ? [makeLine(101, 1, "BAC USD", 1000)]
+          : [makeLine(201, 1, "BAC USD", -700), makeLine(202, 4, "Grupo Mutual USD", 700)],
+      },
+    })
+  })
+  await open(page)
+  await page.getByRole("tab", { name: "Ingreso", exact: true }).click()
+  await page.getByRole("link", { name: "Rastrear reserva de ingresos" }).click()
+  await expect(page.getByRole("heading", { name: "Reserva de ingresos" })).toBeVisible()
+  const select = async (id: string) => {
+    const dialog = page.getByRole("dialog")
+    await dialog.getByLabel("ID del movimiento").fill(id)
+    await dialog.getByRole("button", { name: "Consultar movimiento" }).click()
+    await dialog.getByRole("button", { name: "Elegir línea" }).click()
+  }
+  await page.getByRole("button", { name: "Vincular ingreso" }).click()
+  await select("91")
+  await page.getByLabel("Importe reservado USD · ingreso 1").fill("700")
+  await page.getByRole("button", { name: "Añadir traslado" }).click()
+  await page.getByRole("button", { name: "Elegir traslado" }).click()
+  await select("92")
+  await page.getByLabel("USD del paso 1 · ingreso 1").fill("700")
+  expect(writes).toBe(0)
+  await page.getByRole("button", { name: "Guardar reserva" }).click()
+  await expect(page.getByText(/Grupo Mutual USD · USD.*700/)).toBeVisible()
+  await expect(page.getByText("Disponibilidad bancaria: desconocida.")).toBeVisible()
+  await page.reload()
+  await expect(page.getByText("Libre para reservar", { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  expect(writes).toBe(1)
+  expect(state.bodies).toHaveLength(0)
+})
+
 test("applying is explicit, single-shot and leaves a persistent receipt", async ({ page }) => {
   const state = await fixture(page)
   await open(page)
@@ -380,7 +1039,163 @@ test("applying is explicit, single-shot and leaves a persistent receipt", async 
   await page.reload()
   await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
   await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()
+  const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
+  await expect(guide.getByText("Confirmado · Movimiento 100", { exact: true })).toBeVisible()
+  await expect(guide.getByText("Por verificar", { exact: true })).toHaveCount(2)
   await expect(page.getByRole("button", { name: "Asignar a sobres", exact: true })).toHaveCount(0)
+})
+
+test("tracking separates planned, assigned and spent and opens the exact envelope history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.emulateMedia({ colorScheme: "dark" })
+  const plan = exampleSavedPlan()
+  const state = await fixture(page, "success", plan)
+  const data = {
+    planId,
+    revision: plan.revision,
+    month: "2026-11",
+    from: "2026-11-01",
+    to: "2026-11-30",
+    fundingStatus: "confirmed",
+    fundingDate: "2026-12-02",
+    unmappedCount: 0,
+    rows: [
+      {
+        envelopeId: 22,
+        accountId: 2,
+        accountName: "Pagos CRC",
+        categoryName: "Casa",
+        currency: "CRC",
+        active: true,
+        hasPlan: true,
+        planned: "100",
+        assigned: "80",
+        spent: "90",
+      },
+      {
+        envelopeId: 32,
+        accountId: 3,
+        accountName: "Tarjeta CRC",
+        categoryName: "Personal",
+        currency: "CRC",
+        active: false,
+        hasPlan: false,
+        planned: null,
+        assigned: "0",
+        spent: "7",
+      },
+      {
+        envelopeId: 12,
+        accountId: 1,
+        accountName: "Reserva USD",
+        categoryName: "Meta USD",
+        currency: "USD",
+        active: true,
+        hasPlan: true,
+        planned: "20",
+        assigned: "20",
+        spent: "0",
+      },
+    ],
+  }
+  let reads = 0
+  await page.route(/\/api\/budget-plans\/[^/]+\/tracking\?/, (route) => {
+    reads++
+    return route.fulfill({ json: data })
+  })
+  await open(page)
+  expect(reads).toBe(0)
+  await page.getByRole("tab", { name: "Seguimiento" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Seguimiento" })
+  const house = panel
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: "Casa", exact: true }) })
+  for (const [name, amount] of [
+    ["Planeado", "100"],
+    ["Asignado", "80"],
+    ["Gastado", "90"],
+    ["Falta asignar", "20"],
+    ["Restante del plan", "10"],
+    ["Exceso sobre lo asignado", "10"],
+  ]) {
+    await expect(
+      house
+        .locator("dl > div")
+        .filter({ has: page.getByText(name, { exact: true }) })
+        .locator("dd"),
+    ).toHaveText(formatPlanMoney(amount, "CRC"))
+  }
+  await expect(panel.getByText("Asignación registrada el 02/12/2026.")).toBeVisible()
+  await expect(panel.getByText("Tarjeta CRC · Inactivo")).toBeVisible()
+  await expect(panel.getByText("Sin plan")).toBeVisible()
+  await expect(panel.getByRole("heading", { name: "Dólares · USD" })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()
+  expect(a11y.violations.map((v) => v.id)).toEqual([])
+  expect(reads).toBe(1)
+  const detailed = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).searchParams.get("accountEnvelopeId") === "32" &&
+      req.url().includes("/api/transactions?"),
+  )
+  await panel.getByRole("link", { name: "Ver gastos de Personal, Tarjeta CRC" }).click()
+  const query = new URL((await detailed).url()).searchParams
+  expect([query.get("from"), query.get("to"), query.get("accountId"), query.get("type")]).toEqual([
+    "2026-11-01",
+    "2026-11-30",
+    "3",
+    "EXPENSE",
+  ])
+  expect(state.bodies).toHaveLength(0)
+})
+
+test("a historical funded plan keeps its tracking visible when the receipt cannot be verified", async ({
+  page,
+}) => {
+  const plan = exampleSavedPlan()
+  plan.status = "funded"
+  await fixture(page, "success", plan)
+  await page.route(/\/api\/budget-plans\/[^/]+\/tracking\?/, (route) =>
+    route.fulfill({
+      json: {
+        planId,
+        revision: plan.revision,
+        month: "2026-11",
+        from: "2026-11-01",
+        to: "2026-11-30",
+        fundingStatus: "unverified",
+        fundingDate: null,
+        unmappedCount: 0,
+        rows: [
+          {
+            envelopeId: 22,
+            accountId: 2,
+            accountName: "Pagos CRC",
+            categoryName: "Casa",
+            currency: "CRC",
+            active: true,
+            hasPlan: true,
+            planned: "100",
+            assigned: null,
+            spent: "0",
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto("/budgets")
+  await page.getByRole("link", { name: /noviembre de 2026/i }).click()
+  await expect(page.getByRole("heading", { name: "Tu distribución", exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: "Revisar sobres" }).click()
+  await expect(page.getByText("Recibo por verificar", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Asignar a sobres", exact: true })).toHaveCount(0)
+  await page.getByRole("tab", { name: "Seguimiento" }).click()
+  await expect(page.getByText("Asignación por verificar", { exact: true })).toBeVisible()
+  const panel = page.getByRole("tabpanel", { name: "Seguimiento" })
+  await expect(panel.getByText("Por verificar", { exact: true })).toBeVisible()
+  await expect(panel.getByText(formatPlanMoney("0", "CRC"), { exact: true })).toBeVisible()
 })
 for (const mode of ["lost-fund", "malformed-fund"] as const)
   test(`${mode} never confirms an unverified receipt or posts another intent`, async ({ page }) => {
@@ -392,6 +1207,7 @@ for (const mode of ["lost-fund", "malformed-fund"] as const)
       page.getByRole("button", { name: "Consultar resultado", exact: true }),
     ).toBeVisible()
     expect(state.posted).toBe(1)
+    await expect(page.getByText(/Confirmado · Movimiento/)).toHaveCount(0)
     await page.getByRole("button", { name: "Consultar resultado", exact: true }).click()
     await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
     await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()
