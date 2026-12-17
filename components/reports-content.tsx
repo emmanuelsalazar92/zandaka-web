@@ -1,18 +1,18 @@
 "use client"
 
-import { FileStack, Plus } from "lucide-react"
+import { Ellipsis, FileStack, Plus } from "lucide-react"
 import * as React from "react"
 
 import { PageHeader } from "@/components/page-header"
 import { GenerateReportDialog } from "@/components/reports/generate-report-dialog"
-import { formatReportMonth } from "@/components/reports/report-helpers"
+import { ReportDetails } from "@/components/reports/report-details"
 import {
+  formatReportMonth,
   groupSnapshotsByMonth,
   selectDefaultSnapshot,
-  type ReportHistoryGroup,
 } from "@/components/reports/report-helpers"
 import { ReportPreviewPanel } from "@/components/reports/report-preview-panel"
-import { ReportsHistoryPanel } from "@/components/reports/reports-history-panel"
+import { ReportSelection } from "@/components/reports/report-selection"
 import styles from "@/components/reports/reports.module.css"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
@@ -25,6 +25,22 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Empty,
   EmptyContent,
@@ -94,15 +110,23 @@ export function ReportsContent() {
   const reviewNotice = React.useRef<(() => void) | null>(null)
   const generateLock = React.useRef(false)
   const archiveLock = React.useRef(false)
+  const menuTrigger = React.useRef<HTMLButtonElement>(null)
+  const generateTrigger = React.useRef<HTMLButtonElement>(null)
+  const openingDialog = React.useRef(false)
   const [generationReview, setGenerationReview] = React.useState<string | null>(null)
   const [archiveReview, setArchiveReview] = React.useState<string | null>(null)
   const [confirmation, setConfirmation] = React.useState<string | null>(null)
   const [comparisonId, setComparisonId] = React.useState("")
+  const [reviewDialog, setReviewDialog] = React.useState<"comparison" | "details" | null>(null)
   const [generationReady, setGenerationReady] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
-  const [reports, setReports] = React.useState<ReportSnapshot[]>([])
-  const [selectedReportId, setSelectedReportId] = React.useState<number | null>(null)
+  const [{ reports, selectedReportId, selectionNotice }, setArchive] = React.useState<{
+    reports: ReportSnapshot[]
+    selectedReportId: number | null
+    selectionNotice?: string
+  }>({ reports: [], selectedReportId: null })
+  const [archiveUnavailable, setArchiveUnavailable] = React.useState(false)
   const [baseCurrency, setBaseCurrency] = React.useState("CRC")
   const [exchangeRates, setExchangeRates] = React.useState<
     Awaited<ReturnType<typeof fetchExchangeRates>>
@@ -125,7 +149,7 @@ export function ReportsContent() {
         reviewNotice.current?.()
         reviewNotice.current = null
         setArchiveReview(null)
-        setReports(snapshotData)
+        setArchiveUnavailable(false)
         const ready = profile.status === "fulfilled" && rates.status === "fulfilled"
         setGenerationReady(ready)
         if (profile.status === "fulfilled") setBaseCurrency(profile.value.baseCurrency)
@@ -135,15 +159,29 @@ export function ReportsContent() {
             "Puedes consultar el historial. Actualiza para verificar perfil y cotizaciones antes de generar otra versión.",
           )
 
-        setSelectedReportId((current) => {
-          if (current !== null && snapshotData.some((report) => report.id === current)) {
-            return current
+        setArchive((current) => {
+          const previous = current.reports.find((report) => report.id === current.selectedReportId)
+          const preserved = snapshotData.find((report) => report.id === current.selectedReportId)
+          const next =
+            preserved ??
+            selectDefaultSnapshot(
+              snapshotData.filter((report) => report.reportMonth === previous?.reportMonth),
+            ) ??
+            selectDefaultSnapshot(snapshotData)
+          return {
+            reports: snapshotData,
+            selectedReportId: next?.id ?? null,
+            selectionNotice:
+              previous && !preserved
+                ? next
+                  ? `La versión anterior ya no está disponible. Mostramos ${formatReportMonth(next.reportMonth)}, versión ${next.version}.`
+                  : "La versión anterior ya no está disponible. El archivo quedó vacío."
+                : undefined,
           }
-
-          return selectDefaultSnapshot(snapshotData)?.id ?? null
         })
       })
       .catch((cause) => {
+        setArchiveUnavailable(true)
         setError(messageOf(cause, "No pudimos cargar los reportes. Vuelve a intentar."))
       })
       .finally(() => {
@@ -162,15 +200,22 @@ export function ReportsContent() {
     void readReports()
   }, [readReports])
 
-  const groupedReports = React.useMemo<ReportHistoryGroup[]>(
-    () => groupSnapshotsByMonth(reports),
-    [reports],
-  )
+  const groupedReports = React.useMemo(() => groupSnapshotsByMonth(reports), [reports])
 
   const selectedReport = React.useMemo(
     () => reports.find((report) => report.id === selectedReportId) ?? null,
     [reports, selectedReportId],
   )
+  const comparisonVersions =
+    groupedReports
+      .find((group) => group.reportMonth === selectedReport?.reportMonth)
+      ?.items.filter((report) => report.id !== selectedReport?.id) ?? []
+  const comparedReport =
+    comparisonVersions.find((report) => String(report.id) === comparisonId) ?? comparisonVersions[0]
+  const returnToMenu = (event: Event) => {
+    event.preventDefault()
+    menuTrigger.current?.focus()
+  }
 
   const handleGenerate = async (input: {
     reportMonth: string
@@ -218,8 +263,7 @@ export function ReportsContent() {
 
       const created = await generateReportSnapshot(payload)
       const refreshed = await fetchReportSnapshots()
-      setReports(refreshed)
-      setSelectedReportId(created.id)
+      setArchive({ reports: refreshed, selectedReportId: created.id })
       setIsGenerateOpen(false)
       setConfirmation(
         `Versión ${created.reportMonth} v${created.version} guardada. Puedes consultarla o descargarla.`,
@@ -255,9 +299,17 @@ export function ReportsContent() {
       setArchiveBusy(true)
       await archiveReportSnapshot(selectedReport.id)
       const refreshed = await fetchReportSnapshots()
-      const nextSelected = selectDefaultSnapshot(refreshed)
-      setReports(refreshed)
-      setSelectedReportId(nextSelected?.id ?? null)
+      const nextSelected =
+        selectDefaultSnapshot(
+          refreshed.filter((report) => report.reportMonth === selectedReport.reportMonth),
+        ) ?? selectDefaultSnapshot(refreshed)
+      setArchive({
+        reports: refreshed,
+        selectedReportId: nextSelected?.id ?? null,
+        selectionNotice: nextSelected
+          ? `Mostramos ${formatReportMonth(nextSelected.reportMonth)}, versión ${nextSelected.version}.`
+          : "El archivo quedó vacío.",
+      })
       setIsArchiveDialogOpen(false)
       setConfirmation(
         `Versión ${selectedReport.reportMonth} v${selectedReport.version} archivada. Sus datos históricos se conservan.`,
@@ -285,12 +337,75 @@ export function ReportsContent() {
     <div
       className={`marea-surface min-w-0 space-y-6 rounded-2xl bg-background p-3 sm:p-5 ${styles.page}`}
     >
-      <PageHeader
-        title={<>Reportes</>}
-        description={<>Una perspectiva clara de tus versiones históricas.</>}
-        actionsLabel="Acciones de reportes"
-      >
+      <PageHeader title={<>Reportes</>} actionsLabel="Acciones de reportes">
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={menuTrigger}
+              variant="outline"
+              aria-label="Más acciones de reportes"
+              title="Más acciones de reportes"
+            >
+              <Ellipsis aria-hidden="true" className="size-5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={(event) => {
+              if (openingDialog.current) {
+                event.preventDefault()
+                openingDialog.current = false
+              }
+            }}
+          >
+            <DropdownMenuItem
+              className="min-h-11"
+              disabled={loading || generating || archiveBusy}
+              onSelect={() => void loadReports()}
+            >
+              Actualizar archivo
+            </DropdownMenuItem>
+            {comparisonVersions.length > 0 && (
+              <DropdownMenuItem
+                className="min-h-11"
+                onSelect={() => {
+                  openingDialog.current = true
+                  setComparisonId("")
+                  setReviewDialog("comparison")
+                }}
+              >
+                Comparar versiones
+              </DropdownMenuItem>
+            )}
+            {selectedReport && (
+              <>
+                <DropdownMenuItem
+                  className="min-h-11"
+                  onSelect={() => {
+                    openingDialog.current = true
+                    setReviewDialog("details")
+                  }}
+                >
+                  Trazabilidad y notas
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="min-h-11"
+                  variant="destructive"
+                  disabled={loading || generating || archiveBusy || !!archiveReview}
+                  onSelect={() => {
+                    openingDialog.current = true
+                    setIsArchiveDialogOpen(true)
+                  }}
+                >
+                  Archivar
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
+          ref={generateTrigger}
           type="button"
           disabled={!generationReady || loading || generating || !!generationReview}
           onClick={() => setIsGenerateOpen(true)}
@@ -300,13 +415,9 @@ export function ReportsContent() {
         </Button>
       </PageHeader>
 
-      <Button
-        variant="outline"
-        disabled={loading || generating || archiveBusy}
-        onClick={() => void loadReports()}
-      >
-        Actualizar archivo
-      </Button>
+      <p role="status" className="sr-only">
+        {selectionNotice}
+      </p>
       {confirmation && (
         <Feedback tone="success" title="Operación confirmada">
           {confirmation}
@@ -330,18 +441,12 @@ export function ReportsContent() {
         </Alert>
       ) : null}
 
-      {loading ? (
-        <div className={styles.layout}>
-          <section className="rounded-2xl border bg-card p-5">
-            <Skeleton className="mb-4 h-5 w-32" />
-            <Skeleton className="h-[38rem] w-full rounded-xl" />
-          </section>
-          <section className="rounded-2xl border bg-card p-5">
-            <Skeleton className="mb-4 h-8 w-72" />
-            <Skeleton className="h-[38rem] w-full rounded-xl" />
-          </section>
+      {loading && reports.length === 0 ? (
+        <div aria-hidden="true" className="space-y-4">
+          <Skeleton className="h-11 w-full max-w-56 rounded-xl" />
+          <Skeleton className="h-96 w-full rounded-xl" />
         </div>
-      ) : error && reports.length === 0 ? (
+      ) : archiveUnavailable && reports.length === 0 ? (
         <p role="status">No se pudo verificar el archivo. Reintenta la consulta.</p>
       ) : reports.length === 0 ? (
         <Empty className="rounded-2xl border border-dashed bg-card p-3 md:p-5">
@@ -355,84 +460,98 @@ export function ReportsContent() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button type="button" className="flex-wrap" onClick={() => setIsGenerateOpen(true)}>
+            <Button
+              type="button"
+              disabled={!generationReady || !!generationReview}
+              className="flex-wrap"
+              onClick={() => setIsGenerateOpen(true)}
+            >
               <Plus className="h-4 w-4" />
               Generar mi primer reporte
             </Button>
           </EmptyContent>
         </Empty>
-      ) : (
-        <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
-          <ReportsHistoryPanel
+      ) : selectedReport ? (
+        <section aria-label="Versión histórica seleccionada" className="min-w-0 space-y-3">
+          <ReportSelection
             groups={groupedReports}
-            selectedReportId={selectedReportId}
-            loading={loading}
-            onSelect={(report) => {
-              setSelectedReportId(report.id)
+            report={selectedReport}
+            onSelect={(id) => {
+              setArchive((current) => ({
+                ...current,
+                selectedReportId: id,
+                selectionNotice: undefined,
+              }))
               setComparisonId("")
             }}
           />
-          <div className="min-w-0 space-y-6">
-            {selectedReport && (
-              <section className="space-y-3" aria-label="Comparación de versiones">
-                <label htmlFor="compare-report" className="font-medium">
-                  Comparar con otra versión del mismo mes
-                </label>
-                <select
-                  id="compare-report"
-                  className="min-h-11 w-full rounded-xl border bg-card p-2"
-                  value={comparisonId}
-                  onChange={(event) => setComparisonId(event.target.value)}
-                >
-                  <option value="">Sin comparación</option>
-                  {reports
-                    .filter(
-                      (row) =>
-                        row.reportMonth === selectedReport.reportMonth &&
-                        row.id !== selectedReport.id,
-                    )
-                    .map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {formatReportMonth(row.reportMonth)} · v{row.version} · {row.baseCurrency}
-                      </option>
-                    ))}
-                </select>
-                {reports
-                  .filter(
-                    (row) =>
-                      String(row.id) === comparisonId &&
-                      row.reportMonth === selectedReport.reportMonth &&
-                      row.id !== selectedReport.id,
-                  )
-                  .map((other) => (
-                    <div key={other.id} className={`${styles.context} grid gap-4 sm:grid-cols-2`}>
-                      {[selectedReport, other].map((row) => (
-                        <div key={row.id}>
-                          <h2 className="font-semibold">
-                            Versión {row.version} · #{row.id}
-                          </h2>
-                          <p>Original CRC: {formatCurrency(row.totalCrc, "CRC")}</p>
-                          <p>Original USD: {formatCurrency(row.totalUsd, "USD")}</p>
-                          <p>
-                            Consolidado {row.baseCurrency}:{" "}
-                            {row.consolidatedAmount === null
-                              ? "No disponible"
-                              : formatCurrency(row.consolidatedAmount, row.baseCurrency)}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-              </section>
-            )}
-            <ReportPreviewPanel
-              report={selectedReport}
-              archiveBusy={archiveBusy}
-              onArchive={() => setIsArchiveDialogOpen(true)}
-            />
-          </div>
-        </div>
-      )}
+          <ReportPreviewPanel report={selectedReport} />
+        </section>
+      ) : null}
+
+      <Dialog
+        open={reviewDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setReviewDialog(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl" onCloseAutoFocus={returnToMenu}>
+          <DialogHeader>
+            <DialogTitle>
+              {reviewDialog === "details" ? "Trazabilidad y notas" : "Comparación de versiones"}
+            </DialogTitle>
+            <DialogDescription>
+              {reviewDialog === "details"
+                ? "Saldos capturados al generar el reporte. El mes es de referencia."
+                : selectedReport && formatReportMonth(selectedReport.reportMonth)}
+            </DialogDescription>
+          </DialogHeader>
+          {reviewDialog === "details" && selectedReport && (
+            <ReportDetails report={selectedReport} />
+          )}
+          {reviewDialog === "comparison" && selectedReport && comparedReport && (
+            <div className="min-w-0 space-y-3">
+              <label htmlFor="compare-report" className="font-medium">
+                Comparar con otra versión del mismo mes
+              </label>
+              <select
+                id="compare-report"
+                className="min-h-11 w-full rounded-xl border bg-card p-2"
+                value={comparedReport.id}
+                onChange={(event) => setComparisonId(event.target.value)}
+              >
+                {comparisonVersions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {formatReportMonth(row.reportMonth)} · v{row.version} · {row.baseCurrency}
+                  </option>
+                ))}
+              </select>
+              <div className={`${styles.context} grid gap-4 wrap-anywhere sm:grid-cols-2`}>
+                {[selectedReport, comparedReport].map((row) => (
+                  <div key={row.id}>
+                    <h2 className="font-semibold">
+                      Versión {row.version} · #{row.id}
+                    </h2>
+                    <p>Original CRC: {formatCurrency(row.totalCrc, "CRC")}</p>
+                    <p>Original USD: {formatCurrency(row.totalUsd, "USD")}</p>
+                    <p>
+                      Consolidado {row.baseCurrency}:{" "}
+                      {row.consolidatedAmount === null
+                        ? "No disponible"
+                        : formatCurrency(row.consolidatedAmount, row.baseCurrency)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Volver al reporte</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <GenerateReportDialog
         open={isGenerateOpen}
@@ -442,6 +561,11 @@ export function ReportsContent() {
         generating={generating}
         reviewMessage={generationReview}
         onSubmit={handleGenerate}
+        onReturnFocus={() => {
+          const trigger = generateTrigger.current
+          if (trigger && !trigger.disabled) trigger.focus()
+          else menuTrigger.current?.focus()
+        }}
       />
 
       <AlertDialog
@@ -450,7 +574,7 @@ export function ReportsContent() {
           if (!archiveBusy) setIsArchiveDialogOpen(open)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnToMenu}>
           <AlertDialogHeader>
             <AlertDialogTitle>¿Archivar el reporte?</AlertDialogTitle>
             <AlertDialogDescription>

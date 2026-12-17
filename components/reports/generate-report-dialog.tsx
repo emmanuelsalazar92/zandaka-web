@@ -34,6 +34,7 @@ type GenerateReportDialogProps = {
   exchangeRates: ExchangeRate[]
   generating: boolean
   reviewMessage?: string | null
+  onReturnFocus: () => void
   onSubmit: (input: {
     reportMonth: string
     baseCurrency: string
@@ -82,6 +83,7 @@ export function GenerateReportDialog({
   exchangeRates,
   generating,
   reviewMessage,
+  onReturnFocus,
   onSubmit,
 }: GenerateReportDialogProps) {
   const [requestedRateMode, setRateMode] = React.useState<"auto" | "stored" | "manual">("auto")
@@ -151,7 +153,13 @@ export function GenerateReportDialog({
         if (!generating) onOpenChange(next)
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          onReturnFocus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Generar reporte</DialogTitle>
           <DialogDescription>
