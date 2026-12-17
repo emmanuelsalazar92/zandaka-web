@@ -3,6 +3,10 @@
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, LockKeyhole } from "lucide-react"
 import * as React from "react"
 
+import {
+  TransferCandidatePicker,
+  UnlinkTransferReview,
+} from "@/components/transactions/imported-transfer-review"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -33,15 +37,28 @@ export function TransactionDetailDialog({
   userId,
   projectId,
   onClose,
+  onTransferChange,
+  readOnly = false,
   returnFocus,
+  fallbackFocus,
 }: {
   transactionId: number
   onClose: () => void
+  onTransferChange?: () => void
+  readOnly?: boolean
   returnFocus: React.RefObject<HTMLButtonElement | null>
+  fallbackFocus?: React.RefObject<HTMLHeadingElement | null>
 } & ({ userId: number; projectId?: never } | { projectId: string; userId?: never })) {
   const [state, setState] = React.useState<State>({ kind: "loading" })
+  const [shownId, setShownId] = React.useState(transactionId)
   const [attempt, setAttempt] = React.useState(0)
+  const [review, setReview] = React.useState<"search" | "unlink" | null>(null)
+  const [transferBusy, setTransferBusy] = React.useState(false)
+  const [transferNotice, setTransferNotice] = React.useState("")
+  const [previewId, setPreviewId] = React.useState<number | null>(null)
   const title = React.useRef<HTMLHeadingElement>(null)
+  const reviewTrigger = React.useRef<HTMLButtonElement | null>(null)
+  const previewTrigger = React.useRef<HTMLButtonElement | null>(null)
   React.useEffect(() => {
     const controller = new AbortController()
     let active = true
@@ -49,8 +66,8 @@ export function TransactionDetailDialog({
     async function load() {
       try {
         const url = projectId
-          ? `/api/projects/${encodeURIComponent(projectId)}/movements/${transactionId}`
-          : `/api/transactions/${transactionId}?userId=${userId}`
+          ? `/api/projects/${encodeURIComponent(projectId)}/movements/${shownId}`
+          : `/api/transactions/${shownId}?userId=${userId}`
         const response = await fetch(url, {
           signal: controller.signal,
           cache: "no-store",
@@ -70,7 +87,7 @@ export function TransactionDetailDialog({
           })
           return
         }
-        const detail = parseTransactionDetail(await response.json(), transactionId, userId)
+        const detail = parseTransactionDetail(await response.json(), shownId, userId)
         if (active) setState({ kind: "ready", detail })
       } catch {
         if (active)
@@ -90,18 +107,55 @@ export function TransactionDetailDialog({
       controller.abort()
       clearTimeout(timeout)
     }
-  }, [projectId, transactionId, userId, attempt])
+  }, [projectId, shownId, userId, attempt])
 
   const detail = state.kind === "ready" ? state.detail : null
   const totals = detail ? detailTotals(detail) : null
+  const link = detail?.importedTransferLink
+  const counterpart =
+    link?.state === "linked" ? (link.outflow.id === shownId ? link.inflow : link.outflow) : null
+  const [line] = detail?.lines ?? []
+  const canSearch =
+    !readOnly &&
+    userId !== undefined &&
+    detail?.lines.length === 1 &&
+    (link?.state === "none" || link?.state === "unlinked") &&
+    (line.accountCurrency === "CRC" || line.accountCurrency === "USD") &&
+    line.envelopeActive !== null &&
+    ((detail.type === "EXPENSE" && line.amount < 0) ||
+      (detail.type === "INCOME" && line.amount > 0))
+  const canUnlink =
+    !readOnly && userId !== undefined && link?.state === "linked" && link.id !== undefined
+  const refresh = () => {
+    setReview(null)
+    setState({ kind: "loading" })
+    setAttempt((value) => value + 1)
+    onTransferChange?.()
+    title.current?.focus()
+  }
+  const reviewActions = {
+    onCancel: () => {
+      setReview(null)
+      requestAnimationFrame(() => reviewTrigger.current?.focus())
+    },
+    onRefresh: refresh,
+    onSaved: (outcome: "linked" | "unlinked") => {
+      setTransferNotice(
+        outcome === "linked" ? "Transferencia vinculada" : "Transferencia desvinculada",
+      )
+      refresh()
+    },
+    onBusy: setTransferBusy,
+  }
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose()
+        if (!open && !transferBusy) onClose()
       }}
     >
       <DialogContent
+        showCloseButton={!transferBusy}
         className="marea-surface grid-cols-1 gap-5 p-4 sm:max-w-2xl sm:p-6 [&_dd]:break-words [&_p]:break-words"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -109,7 +163,9 @@ export function TransactionDetailDialog({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          returnFocus.current?.focus({ preventScroll: true })
+          const opener = returnFocus.current
+          const target = opener?.isConnected ? opener : fallbackFocus?.current
+          target?.focus({ preventScroll: true })
         }}
       >
         <DialogHeader>
@@ -118,10 +174,10 @@ export function TransactionDetailDialog({
             tabIndex={-1}
             className="min-w-0 max-w-full rounded-sm text-xl leading-tight [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
-            Detalle del movimiento
+            {review === "search" ? "Buscar contraparte" : "Detalle del movimiento"}
           </DialogTitle>
           <DialogDescription>
-            Movimiento #{transactionId} · Consulta del registro completo.
+            Movimiento #{shownId} · Consulta del registro completo.
           </DialogDescription>
         </DialogHeader>
         {state.kind === "loading" && <LoadingState>Cargando ficha completa…</LoadingState>}
@@ -143,14 +199,40 @@ export function TransactionDetailDialog({
             )}
           </div>
         )}
+        {transferNotice && !review && <Feedback tone="success" title={transferNotice} />}
+        {review === "search" && userId !== undefined && (
+          <TransferCandidatePicker
+            movementId={shownId}
+            userId={userId}
+            actions={reviewActions}
+            onInspect={(id, trigger) => {
+              if (transferBusy) return
+              previewTrigger.current = trigger
+              setPreviewId(id)
+            }}
+          />
+        )}
+        {review === "unlink" &&
+          userId !== undefined &&
+          link?.state === "linked" &&
+          link.id !== undefined && (
+            <UnlinkTransferReview
+              link={{ ...link, id: link.id }}
+              userId={userId}
+              actions={reviewActions}
+            />
+          )}
         {detail && (
-          <>
+          <div hidden={Boolean(review)} className="min-w-0 space-y-5">
+            {detail.importedTransferPending && (
+              <Badge variant="secondary">Transferencia pendiente de vincular</Badge>
+            )}
             <section
               aria-label="Resumen del movimiento"
               className="atlantic-hero min-w-0 p-4 sm:p-5"
             >
               <p className="hero-caption flex items-center gap-2 text-sm">
-                {detail.type === "TRANSFER" ? (
+                {counterpart || detail.type === "TRANSFER" ? (
                   <ArrowRightLeft aria-hidden="true" className="size-5 shrink-0" />
                 ) : detail.type === "INCOME" ? (
                   <ArrowDownLeft aria-hidden="true" className="size-5 shrink-0" />
@@ -158,7 +240,9 @@ export function TransactionDetailDialog({
                   <ArrowUpRight aria-hidden="true" className="size-5 shrink-0" />
                 )}
                 <span className="min-w-0 [overflow-wrap:anywhere]">
-                  {getTransactionTypeMeta(detail.type).label}
+                  {counterpart
+                    ? "Transferencia vinculada"
+                    : getTransactionTypeMeta(detail.type).label}
                 </span>
               </p>
               <div className="mt-4 space-y-3">
@@ -195,6 +279,54 @@ export function TransactionDetailDialog({
                 <p className="hero-caption mt-2 text-sm">Monedas separadas, sin conversión.</p>
               )}
             </section>
+            {counterpart && (
+              <section aria-label="Contraparte registrada" className="min-w-0 space-y-2 text-sm">
+                <h3 className="font-semibold">Contraparte · Movimiento #{counterpart.id}</h3>
+                <p>{counterpart.description || "Movimiento sin descripción"}</p>
+                <p className="text-muted-foreground">
+                  {formatTransactionFullDate(counterpart.date)} ·{" "}
+                  {detailAmount(counterpart.amount, counterpart.currency)}
+                </p>
+                {userId !== undefined && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      title.current?.focus()
+                      setState({ kind: "loading" })
+                      setShownId(counterpart.id)
+                    }}
+                  >
+                    Ver contraparte
+                  </Button>
+                )}
+                {canUnlink && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={(event) => {
+                      reviewTrigger.current = event.currentTarget
+                      setTransferNotice("")
+                      setReview("unlink")
+                    }}
+                  >
+                    Desvincular
+                  </Button>
+                )}
+              </section>
+            )}
+            {canSearch && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={(event) => {
+                  reviewTrigger.current = event.currentTarget
+                  setTransferNotice("")
+                  setReview("search")
+                }}
+              >
+                Buscar contraparte
+              </Button>
+            )}
             <dl className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2">
               <div className="min-w-0">
                 <dt className="text-muted-foreground">Fecha del movimiento</dt>
@@ -290,13 +422,25 @@ export function TransactionDetailDialog({
                 </p>
               </div>
             </div>
-          </>
+          </div>
         )}
-        <DialogFooter className="sticky bottom-0 min-w-0 border-t bg-card pt-3">
-          <Button variant="outline" onClick={onClose}>
-            Volver al historial
-          </Button>
-        </DialogFooter>
+        {!review && (
+          <DialogFooter className="sticky bottom-0 min-w-0 border-t bg-card pt-3">
+            <Button variant="outline" onClick={onClose}>
+              Volver al historial
+            </Button>
+          </DialogFooter>
+        )}
+        {previewId !== null && userId !== undefined && (
+          <TransactionDetailDialog
+            key={previewId}
+            transactionId={previewId}
+            userId={userId}
+            readOnly
+            returnFocus={previewTrigger}
+            onClose={() => setPreviewId(null)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

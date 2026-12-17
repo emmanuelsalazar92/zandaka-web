@@ -4,6 +4,15 @@ import { formatSignedCurrency } from "@/lib/currency-formatter"
 import { sumMoney } from "@/lib/money"
 
 const id = z.number().int().positive().safe()
+const importedSide = z.object({
+  id,
+  date: z.string(),
+  description: z.string(),
+  currency: z.enum(["CRC", "USD"]),
+  amount: z.number().finite(),
+  accountName: z.string().nullable().optional(),
+  categoryName: z.string().nullable().optional(),
+})
 const detailSchema = z.object({
   id,
   userId: id,
@@ -11,6 +20,19 @@ const detailSchema = z.object({
   description: z.string(),
   type: z.enum(["INCOME", "EXPENSE", "TRANSFER", "ADJUSTMENT"]),
   createdAt: z.string().nullable(),
+  importedTransferPending: z.literal(true).optional(),
+  importedTransferLink: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("none") }),
+      z.object({ state: z.literal("unavailable") }),
+      z.object({
+        state: z.enum(["linked", "unlinked"]),
+        id: id.optional(),
+        outflow: importedSide,
+        inflow: importedSide,
+      }),
+    ])
+    .optional(),
   correction: z.object({
     available: z.literal(false),
     reason: z.literal("NO_AUDITED_CORRECTION_FLOW"),
@@ -34,10 +56,15 @@ export type TransactionDetail = z.infer<typeof detailSchema>
 
 export function parseTransactionDetail(value: unknown, transactionId: number, userId?: number) {
   const detail = detailSchema.parse(value)
+  const link = detail.importedTransferLink
   if (
     detail.id !== transactionId ||
     (userId !== undefined && detail.userId !== userId) ||
-    new Set(detail.lines.map((line) => line.id)).size !== detail.lines.length
+    new Set(detail.lines.map((line) => line.id)).size !== detail.lines.length ||
+    (link &&
+      "outflow" in link &&
+      (link.outflow.id === link.inflow.id ||
+        (link.outflow.id !== transactionId && link.inflow.id !== transactionId)))
   ) {
     throw new Error("Inconsistent transaction detail")
   }
@@ -65,7 +92,7 @@ export function detailTotals(detail: TransactionDetail) {
   if (!detail.lines.length || detail.lines.some((line) => !line.accountCurrency)) return null
   for (const line of detail.lines) {
     const direction =
-      detail.type === "TRANSFER"
+      detail.type === "TRANSFER" || detail.importedTransferLink?.state === "linked"
         ? line.amount < 0
           ? "out"
           : line.amount > 0

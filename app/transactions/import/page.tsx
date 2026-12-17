@@ -5,6 +5,7 @@ import Link from "next/link"
 import * as React from "react"
 
 import { PageHeader } from "@/components/page-header"
+import { TransferImportReview } from "@/components/transactions/transfer-import-review"
 import { AccessibleField } from "@/components/ui/accessible-field"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -39,6 +40,16 @@ import {
 import { formatCurrency } from "@/lib/currency-formatter"
 import { formatIsoDateOnly } from "@/lib/date-only"
 import { importFingerprint, readImportJournal, writeImportReceipt } from "@/lib/import-batch"
+import {
+  canMarkTransfer,
+  importMarkedTransfer,
+  importMovementHref,
+  loadTransferImportDrafts,
+  readCreatedMovementId,
+  storeTransferImportDrafts,
+  type TransferImportDrafts,
+} from "@/lib/import-transfer-row"
+import { TransferRequestError } from "@/lib/imported-transfer-api"
 import { sumMoney } from "@/lib/money"
 import { readPublicError } from "@/lib/public-error"
 import { fetchAutoAssignmentRules, type AutoAssignmentRule } from "@/lib/settings-api"
@@ -46,6 +57,7 @@ import {
   buildTransactionImportPayload,
   getImportRowValidationError,
 } from "@/lib/transaction-import-helpers"
+import { secureUuid } from "@/lib/uuid"
 
 type TransactionType = ParsedTransaction["type"]
 
@@ -125,6 +137,12 @@ export default function ImportTransactionsPage() {
   const [bulkType, setBulkType] = React.useState("EXPENSE")
   const [confirmation, setConfirmation] = React.useState(false)
   const [bankFormat, setBankFormat] = React.useState<BankFormat>("grupo-mutual")
+  const [transferDrafts, setTransferDrafts] = React.useState<TransferImportDrafts>({})
+  const transferDraftsRef = React.useRef<TransferImportDrafts>({})
+  const transferReviewTrigger = React.useRef<HTMLButtonElement>(null)
+  const restoredAccountIds = React.useRef<string[]>([])
+  const [transferReview, setTransferReview] = React.useState<ParsedTransaction | null>(null)
+  const [existingRows, setExistingRows] = React.useState<Record<string, number>>({})
   const [bacCurrency, setBacCurrency] = React.useState<CurrencyCode>("CRC")
   const [rawData, setRawData] = React.useState("")
   const [draftTransactions, setTransactions] = React.useState<ParsedTransaction[]>([])
@@ -133,6 +151,51 @@ export default function ImportTransactionsPage() {
   const [isImporting, setIsImporting] = React.useState(false)
   const [importError, setImportError] = React.useState<string | null>(null)
   const [autoAssignmentRules, setAutoAssignmentRules] = React.useState<AutoAssignmentRule[]>([])
+
+  function saveTransferDrafts(next: TransferImportDrafts) {
+    storeTransferImportDrafts(next)
+    transferDraftsRef.current = next
+    setTransferDrafts(next)
+  }
+
+  React.useEffect(() => {
+    try {
+      const restored = loadTransferImportDrafts()
+      transferDraftsRef.current = restored
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The browser stores marked rows for recovery after a reload.
+      setTransferDrafts(restored)
+      const rows = Object.values(restored)
+        .filter((entry) => !entry.receiptId)
+        .map((entry) => entry.row)
+      if (rows.length) {
+        restoredAccountIds.current = [
+          ...new Set(rows.map(({ accountId }) => accountId).filter(Boolean)),
+        ]
+        setTransactions(rows)
+        setIsProcessed(true)
+      }
+    } catch {
+      setImportError("No se pudieron recuperar las transferencias pendientes de esta pestaña.")
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const entries = Object.entries(transferDrafts)
+    if (!entries.some(([, entry]) => !entry.sent)) return
+    const rows = new Map(draftTransactions.map((row) => [row.id, row]))
+    try {
+      const updated = Object.fromEntries(
+        entries.map(([id, entry]) => [
+          id,
+          !entry.sent && rows.has(id) ? { ...entry, row: rows.get(id)! } : entry,
+        ]),
+      )
+      storeTransferImportDrafts(updated)
+      transferDraftsRef.current = updated
+    } catch {
+      // Marking and sending require a successful durable write.
+    }
+  }, [draftTransactions, transferDrafts])
 
   // Accounts and envelopes state
   const [accounts, setAccounts] = React.useState<
@@ -179,9 +242,10 @@ export default function ImportTransactionsPage() {
     () =>
       importCandidates.filter(
         (transaction) =>
+          transferDrafts[transaction.id]?.sent ||
           !getImportRowValidationError(transaction, activeAccounts, envelopesByAccount),
       ),
-    [activeAccounts, envelopesByAccount, importCandidates],
+    [activeAccounts, envelopesByAccount, importCandidates, transferDrafts],
   )
 
   // Fetch accounts on mount
@@ -267,6 +331,12 @@ export default function ImportTransactionsPage() {
     [envelopesByAccount, envelopesLoading],
   )
 
+  React.useEffect(() => {
+    const ids = restoredAccountIds.current
+    restoredAccountIds.current = []
+    for (const id of ids) void fetchEnvelopes(id)
+  }, [fetchEnvelopes])
+
   const handleProcess = () => {
     if (!rawData.trim()) return
 
@@ -286,28 +356,45 @@ export default function ImportTransactionsPage() {
     })
 
     if (lock.current || Object.keys(results).length) return
+    const recoverable = Object.values(transferDraftsRef.current)
+      .filter((entry) => !entry.receiptId)
+      .map((entry) => entry.row)
     setSelected(new Set())
     setReviewed(new Set())
     setConfirmation(false)
-    setTransactions(withRules)
+    setTransactions([...recoverable, ...withRules])
     setIsProcessed(true)
     setImportError(null)
   }
 
   const handleClear = () => {
     if (lock.current) return
+    try {
+      saveTransferDrafts(
+        Object.fromEntries(
+          Object.entries(transferDraftsRef.current).filter(([, entry]) => entry.sent),
+        ),
+      )
+    } catch {
+      setImportError("No se pudo guardar el estado de las transferencias.")
+      return
+    }
+    setExistingRows({})
     setResults({})
     setReviewed(new Set())
     setSelected(new Set())
     setConfirmation(false)
     setRawData("")
-    setTransactions([])
-    setIsProcessed(false)
+    const recoverable = Object.values(transferDraftsRef.current)
+      .filter((entry) => !entry.receiptId)
+      .map((entry) => entry.row)
+    setTransactions(recoverable)
+    setIsProcessed(recoverable.length > 0)
     setImportError(null)
   }
 
   const updateTransaction = (id: string, field: keyof ParsedTransaction, value: string) => {
-    if (lock.current || results[id]) return
+    if (lock.current || results[id] || transferDraftsRef.current[id]?.sent) return
     setConfirmation(false)
     setTransactions((prev) =>
       prev.map((t) => {
@@ -339,7 +426,52 @@ export default function ImportTransactionsPage() {
   }
 
   const removeTransaction = (id: string) => {
+    if (transferDraftsRef.current[id]?.sent || lock.current) return
+    if (transferDraftsRef.current[id]) {
+      try {
+        const next = { ...transferDraftsRef.current }
+        delete next[id]
+        saveTransferDrafts(next)
+      } catch {
+        setImportError("No se pudo quitar la transferencia pendiente.")
+        return
+      }
+    }
     setTransactions((prev) => prev.filter((t) => t.id !== id))
+  }
+
+  const markTransfer = (row: ParsedTransaction, allowSimilar: boolean) => {
+    if (lock.current) return
+    try {
+      const drafts = transferDraftsRef.current
+      const current = drafts[row.id]
+      saveTransferDrafts({
+        ...drafts,
+        [row.id]: current
+          ? {
+              ...current,
+              row: current.sent ? current.row : row,
+              similarDecisionKey: allowSimilar ? importFingerprint(row) : undefined,
+            }
+          : {
+              row,
+              requestId: secureUuid(),
+              bankFormat,
+              similarDecisionKey: allowSimilar ? importFingerprint(row) : undefined,
+              sent: false,
+            },
+      })
+      setResults((previous) => {
+        const next = { ...previous }
+        delete next[row.id]
+        return next
+      })
+      setConfirmation(false)
+      setTransferReview(null)
+    } catch {
+      setImportError("No se pudo guardar la marca en esta pestaña.")
+      setTransferReview(null)
+    }
   }
 
   // Summary counts
@@ -369,12 +501,17 @@ export default function ImportTransactionsPage() {
     for (const transaction of importableTransactions) {
       if (results[transaction.id]) continue
       const key = importFingerprint(transaction)
+      const marked = transferDraftsRef.current[transaction.id]
       try {
         const receipt = readImportJournal()[key]
         const sibling = transactions.some(
           (row) => row.id !== transaction.id && importFingerprint(row) === key,
         )
-        if (((receipt && receipt !== "rejected") || sibling) && !reviewed.has(transaction.id)) {
+        if (
+          !marked &&
+          ((receipt && receipt !== "rejected") || sibling) &&
+          !reviewed.has(transaction.id)
+        ) {
           blockedCount += 1
           setResults((current) => ({
             ...current,
@@ -399,12 +536,29 @@ export default function ImportTransactionsPage() {
         activeAccounts,
         envelopesByAccount,
       )
-      if (validationError) {
+      if (validationError && !marked?.sent) {
         failedCount += 1
         continue
       }
 
       try {
+        if (marked) {
+          const attempt = { ...marked, row: marked.sent ? marked.row : transaction, sent: true }
+          saveTransferDrafts({ ...transferDraftsRef.current, [transaction.id]: attempt })
+          const movementId = await importMarkedTransfer(attempt, CURRENT_USER_ID)
+          saveTransferDrafts({
+            ...transferDraftsRef.current,
+            [transaction.id]: { ...attempt, receiptId: movementId },
+          })
+          setResults((current) => ({ ...current, [transaction.id]: `Importado · #${movementId}` }))
+          successCount += 1
+          try {
+            writeImportReceipt(key, "confirmed")
+          } catch {
+            // The marked transfer already has a durable server receipt.
+          }
+          continue
+        }
         const payload = buildTransactionImportPayload(transaction, CURRENT_USER_ID)
         const res = await fetch(`${API_BASE_URL}/transactions`, {
           method: "POST",
@@ -434,23 +588,21 @@ export default function ImportTransactionsPage() {
           continue
         }
 
-        const response: unknown = await res.json()
-        if (
-          !response ||
-          typeof response !== "object" ||
-          !("id" in response) ||
-          !Number.isSafeInteger(response.id) ||
-          Number(response.id) <= 0
-        )
-          throw new Error("Confirmación incompleta")
+        const movementId = readCreatedMovementId(await res.json())
         writeImportReceipt(key, "confirmed")
-        setResults((current) => ({ ...current, [transaction.id]: `Importado · #${response.id}` }))
+        setResults((current) => ({ ...current, [transaction.id]: `Importado · #${movementId}` }))
         successCount += 1
-      } catch {
-        uncertainCount += 1
+      } catch (error) {
+        const similar = marked && error instanceof TransferRequestError && error.status === 409
+        const rejected = marked && error instanceof TransferRequestError && error.status < 500
+        if (!rejected) uncertainCount += 1
         setResults((current) => ({
           ...current,
-          [transaction.id]: "Resultado incierto: revisa Movimientos antes de decidir.",
+          [transaction.id]: similar
+            ? "Hay un movimiento similar. Revisa la transferencia antes de continuar."
+            : rejected
+              ? "No se pudo importar la transferencia. Revisa el movimiento antes de reintentar."
+              : "Resultado incierto: revisa Movimientos antes de decidir.",
         }))
         failedCount += 1
       }
@@ -501,6 +653,63 @@ export default function ImportTransactionsPage() {
         }
         actionsLabel="Acciones de importar movimientos"
       ></PageHeader>
+
+      {transferReview && (
+        <TransferImportReview
+          row={transferReview}
+          userId={CURRENT_USER_ID}
+          onClose={() => setTransferReview(null)}
+          onMark={(allowSimilar) => markTransfer(transferReview, allowSimilar)}
+          onExisting={(movementId) => {
+            const drafts = transferDraftsRef.current
+            if (drafts[transferReview.id] && !drafts[transferReview.id].sent) {
+              try {
+                const next = { ...drafts }
+                delete next[transferReview.id]
+                saveTransferDrafts(next)
+              } catch {
+                setImportError("No se pudo quitar la marca de transferencia.")
+              }
+            }
+            setExistingRows((previous) => ({ ...previous, [transferReview.id]: movementId }))
+            setResults((previous) => ({
+              ...previous,
+              [transferReview.id]: `Existente · #${movementId}`,
+            }))
+            setTransferReview(null)
+          }}
+          returnFocus={transferReviewTrigger}
+        />
+      )}
+      {Object.values(transferDrafts).some((draft) => draft.receiptId) && (
+        <section
+          aria-label="Recibos de transferencias importadas"
+          className="space-y-2 rounded-lg border px-4 py-3"
+        >
+          <h2 className="text-base font-semibold">Transferencias importadas</h2>
+          <ul className="divide-y">
+            {Object.values(transferDrafts).flatMap(({ row, receiptId }) =>
+              receiptId
+                ? [
+                    <li
+                      key={receiptId}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                        {row.description} · #{receiptId}
+                      </span>
+                      <Button asChild variant="outline">
+                        <Link href={importMovementHref(receiptId)}>
+                          Revisar vínculo #{receiptId}
+                        </Link>
+                      </Button>
+                    </li>,
+                  ]
+                : [],
+            )}
+          </ul>
+        </section>
+      )}
 
       {/* Import Error */}
       {importError && (
@@ -686,12 +895,18 @@ export default function ImportTransactionsPage() {
                     (row) =>
                       selected.has(row.id) &&
                       !results[row.id] &&
+                      !transferDrafts[row.id]?.sent &&
                       (!account || account.currency !== row.currency || row.status === "error"),
                   ).length
                   setTransactions((current) =>
                     syncTransactionStatuses(
                       current.map((row) => {
-                        if (!selected.has(row.id) || results[row.id]) return row
+                        if (
+                          !selected.has(row.id) ||
+                          results[row.id] ||
+                          transferDrafts[row.id]?.sent
+                        )
+                          return row
                         if (
                           !account ||
                           account.currency !== row.currency ||
@@ -749,7 +964,11 @@ export default function ImportTransactionsPage() {
                             type="checkbox"
                             aria-label={`Seleccionar movimiento ${index + 1}`}
                             checked={selected.has(transaction.id)}
-                            disabled={isImporting || !!results[transaction.id]}
+                            disabled={
+                              isImporting ||
+                              !!results[transaction.id] ||
+                              transferDrafts[transaction.id]?.sent
+                            }
                             onChange={(event) =>
                               setSelected((current) => {
                                 const next = new Set(current)
@@ -787,7 +1006,12 @@ export default function ImportTransactionsPage() {
                           <Select
                             value={transaction.accountId}
                             onValueChange={(v) => updateTransaction(transaction.id, "accountId", v)}
-                            disabled={accountsLoading || isImporting || !!results[transaction.id]}
+                            disabled={
+                              accountsLoading ||
+                              isImporting ||
+                              !!results[transaction.id] ||
+                              transferDrafts[transaction.id]?.sent
+                            }
                           >
                             <SelectTrigger
                               className="h-8"
@@ -820,6 +1044,7 @@ export default function ImportTransactionsPage() {
                             disabled={
                               isImporting ||
                               !!results[transaction.id] ||
+                              transferDrafts[transaction.id]?.sent ||
                               !transaction.accountId ||
                               envelopesLoading[transaction.accountId]
                             }
@@ -847,7 +1072,11 @@ export default function ImportTransactionsPage() {
                         <TableCell>
                           <Select
                             value={transaction.type}
-                            disabled={isImporting || !!results[transaction.id]}
+                            disabled={
+                              isImporting ||
+                              !!results[transaction.id] ||
+                              transferDrafts[transaction.id]?.sent
+                            }
                             onValueChange={(v) =>
                               updateTransaction(transaction.id, "type", v as TransactionType)
                             }
@@ -873,25 +1102,101 @@ export default function ImportTransactionsPage() {
                           {results[transaction.id] && (
                             <div className="space-y-2 whitespace-normal">
                               <p role="status">{results[transaction.id]}</p>
-                              {!results[transaction.id].startsWith("Importado") && (
-                                <Button
-                                  variant="outline"
-                                  disabled={isImporting}
-                                  onClick={() => {
-                                    setReviewed((current) => new Set([...current, transaction.id]))
-                                    setResults((current) => {
-                                      const next = { ...current }
-                                      delete next[transaction.id]
-                                      return next
-                                    })
-                                    setConfirmation(false)
-                                  }}
+                              {existingRows[transaction.id] && (
+                                <Link
+                                  className="underline"
+                                  href={importMovementHref(existingRows[transaction.id])}
                                 >
-                                  Revisé Movimientos: autorizar otro intento
-                                </Button>
+                                  Abrir movimiento existente
+                                </Link>
                               )}
+                              {!results[transaction.id].startsWith("Importado") &&
+                                !existingRows[transaction.id] &&
+                                !transferDrafts[transaction.id] && (
+                                  <Button
+                                    variant="outline"
+                                    disabled={isImporting}
+                                    onClick={() => {
+                                      setReviewed(
+                                        (current) => new Set([...current, transaction.id]),
+                                      )
+                                      setResults((current) => {
+                                        const next = { ...current }
+                                        delete next[transaction.id]
+                                        return next
+                                      })
+                                      setConfirmation(false)
+                                    }}
+                                  >
+                                    Revisé Movimientos: autorizar otro intento
+                                  </Button>
+                                )}
                             </div>
                           )}
+                          {(canMarkTransfer(transaction) || transferDrafts[transaction.id]?.sent) &&
+                            !transferDrafts[transaction.id]?.receiptId &&
+                            !existingRows[transaction.id] &&
+                            (!results[transaction.id] || transferDrafts[transaction.id]) && (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {transferDrafts[transaction.id] && (
+                                  <Badge variant="secondary">
+                                    Transferencia pendiente de vincular
+                                  </Badge>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  disabled={isImporting}
+                                  onClick={(event) => {
+                                    transferReviewTrigger.current = event.currentTarget
+                                    setTransferReview(transaction)
+                                  }}
+                                  aria-label={`Revisar transferencia del movimiento ${index + 1}`}
+                                >
+                                  Revisar transferencia
+                                </Button>
+                                {transferDrafts[transaction.id] &&
+                                  !transferDrafts[transaction.id].sent && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      disabled={isImporting}
+                                      onClick={() => {
+                                        try {
+                                          const next = { ...transferDraftsRef.current }
+                                          delete next[transaction.id]
+                                          saveTransferDrafts(next)
+                                          setConfirmation(false)
+                                        } catch {
+                                          setImportError(
+                                            "No se pudo quitar la marca de transferencia.",
+                                          )
+                                        }
+                                      }}
+                                    >
+                                      Quitar marca
+                                    </Button>
+                                  )}
+                                {results[transaction.id]?.startsWith("Resultado incierto") &&
+                                  transferDrafts[transaction.id]?.sent && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      disabled={isImporting}
+                                      onClick={() => {
+                                        setResults((previous) => {
+                                          const next = { ...previous }
+                                          delete next[transaction.id]
+                                          return next
+                                        })
+                                        setConfirmation(false)
+                                      }}
+                                    >
+                                      Reintentar misma fila
+                                    </Button>
+                                  )}
+                              </div>
+                            )}
                           {transaction.status === "valid" && !results[transaction.id] && (
                             <Badge className="bg-success/10 text-success hover:bg-success/20">
                               <Check className="mr-1 h-3 w-3" />
@@ -927,7 +1232,11 @@ export default function ImportTransactionsPage() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            disabled={isImporting || !!results[transaction.id]}
+                            disabled={
+                              isImporting ||
+                              !!results[transaction.id] ||
+                              transferDrafts[transaction.id]?.sent
+                            }
                             onClick={() => removeTransaction(transaction.id)}
                             aria-label={`Quitar movimiento ${index + 1}`}
                           >
