@@ -146,6 +146,7 @@ export default function ImportTransactionsPage() {
   const [bacCurrency, setBacCurrency] = React.useState<CurrencyCode>("CRC")
   const [rawData, setRawData] = React.useState("")
   const [draftTransactions, setTransactions] = React.useState<ParsedTransaction[]>([])
+  const [failedRead, setFailedRead] = React.useState(0)
   const [isProcessed, setIsProcessed] = React.useState(false)
   const usage = useUsageTask("import", isProcessed)
   const [isImporting, setIsImporting] = React.useState(false)
@@ -337,6 +338,10 @@ export default function ImportTransactionsPage() {
     for (const id of ids) void fetchEnvelopes(id)
   }, [fetchEnvelopes])
 
+  const showReadError = React.useCallback((message: HTMLParagraphElement | null) => {
+    message?.scrollIntoView({ block: "center" })
+  }, [])
+
   const handleProcess = () => {
     if (!rawData.trim()) return
 
@@ -363,7 +368,8 @@ export default function ImportTransactionsPage() {
     setReviewed(new Set())
     setConfirmation(false)
     setTransactions([...recoverable, ...withRules])
-    setIsProcessed(true)
+    setFailedRead(parsed.length ? 0 : (attempt) => attempt + 1)
+    setIsProcessed(parsed.length > 0 || recoverable.length > 0)
     setImportError(null)
   }
 
@@ -385,6 +391,7 @@ export default function ImportTransactionsPage() {
     setSelected(new Set())
     setConfirmation(false)
     setRawData("")
+    setFailedRead(0)
     const recoverable = Object.values(transferDraftsRef.current)
       .filter((entry) => !entry.receiptId)
       .map((entry) => entry.row)
@@ -735,7 +742,13 @@ export default function ImportTransactionsPage() {
             <div className="flex flex-wrap items-end gap-4">
               <AccessibleField className="w-64 min-w-0 max-w-full space-y-2">
                 <Label className="text-sm font-medium">Formato del banco</Label>
-                <Select value={bankFormat} onValueChange={(v) => setBankFormat(v as BankFormat)}>
+                <Select
+                  value={bankFormat}
+                  onValueChange={(v) => {
+                    setFailedRead(0)
+                    setBankFormat(v as BankFormat)
+                  }}
+                >
                   <SelectTrigger className="w-full min-w-0 whitespace-normal [&_[data-slot=select-value]]:line-clamp-none [&_[data-slot=select-value]]:min-w-0">
                     <SelectValue />
                   </SelectTrigger>
@@ -778,6 +791,16 @@ export default function ImportTransactionsPage() {
               </div>
             </div>
 
+            {failedRead > 0 && (
+              <p
+                key={failedRead}
+                role="alert"
+                ref={showReadError}
+                className="text-sm font-medium text-destructive"
+              >
+                No pudimos reconocer movimientos. Revisa el formato del banco y el texto.
+              </p>
+            )}
             <AccessibleField className="space-y-2">
               <Label className="text-sm font-medium">Pegar movimientos</Label>
               <Textarea
@@ -787,7 +810,11 @@ export default function ImportTransactionsPage() {
                     : "Pega los movimientos de BAC Credomatic...\nPrimero elige la moneda de BAC arriba.\n\nEjemplo:\n02/03/2026\t30100000\tCOMERCIAL LA GUARIA\t2,300.00\t0.00\t114,501.92"
                 }
                 value={rawData}
-                onChange={(e) => setRawData(e.target.value)}
+                onChange={(e) => {
+                  setFailedRead(0)
+                  setRawData(e.target.value)
+                }}
+                aria-invalid={failedRead > 0 || undefined}
                 className="min-h-[200px] font-mono text-sm"
               />
             </AccessibleField>
@@ -811,7 +838,7 @@ export default function ImportTransactionsPage() {
                   Revisa y edita los movimientos antes de importarlos
                 </CardDescription>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary" className="gap-1">
                   Total: {totalCount}
                 </Badge>
@@ -937,8 +964,7 @@ export default function ImportTransactionsPage() {
             {transactions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                 <AlertCircle className="h-12 w-12 mb-4" />
-                <p>No pudimos reconocer movimientos en el texto.</p>
-                <p className="text-sm">Revisa el formato y vuelve a intentar.</p>
+                <p>Sin movimientos para revisar.</p>
               </div>
             ) : (
               <ScrollArea className="h-[400px]">

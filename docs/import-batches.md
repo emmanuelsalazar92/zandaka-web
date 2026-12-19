@@ -15,3 +15,7 @@ Commit local en staging, sin push ni deploy. Pruebas usan datos sintéticos; la 
 En una fila válida, «Revisar transferencia» consulta contrapartes y movimientos similares. «Abrir movimiento existente» lleva a su ficha sin enviar la fila. Al marcarla, la pestaña conserva los datos procesados de esa fila y su UUID para recuperar un intento tras recargar. El recibo «Revisar vínculo» abre el movimiento importado. La confirmación del par se realiza desde Movimientos y conserva los dos importes originales.
 
 Las filas marcadas usan un recibo transaccional de API. Las filas ordinarias siguen usando el diario local de ZA-96.
+
+## Lectura del texto (ZA-160)
+
+Si el formato elegido devuelve cero filas, Procesar conserva el texto y anuncia el fallo junto al campo. El contador de errores corresponde a filas de la revisión. Las transferencias recuperables de la pestaña conservan su estado independiente.
