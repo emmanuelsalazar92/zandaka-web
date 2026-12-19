@@ -49,3 +49,11 @@ La prueba sintética cubre enlaces por versión, descarga, respuesta anterior ta
 Validar localmente con los escenarios de `e2e/reports-marea.spec.ts` y la recuperación de generación en `e2e/operation-feedback.spec.ts`. La prueba de archivo consulta por GET y los escenarios de generación y archivado interceptan las escrituras con datos sintéticos. El despliegue solo requiere la nueva imagen de Web y usa los contratos actuales. Añadir los resultados y las capturas al PR del bloque.
 
 Verificación local de ZA-156. Pasaron 39 pruebas de navegador y las cuatro pruebas de contrato PDF/HTML de API. Se renderizó la plantilla actual con datos sintéticos, tamaño carta de 612 × 792 puntos, y se revisaron los márgenes de ambas páginas. La evidencia reproducible queda en `operaciones/ZA-156` del workspace.
+
+## ZA-162 · Evidencia por versión
+
+La API resuelve la cotización automática para el fin de mes o, si es anterior, el día actual de Costa Rica. El detalle, la vista HTML y el PDF presentan la misma evidencia guardada. Una cotización ya almacenada identifica el registro de Zandaka y su fecha efectiva. Una consulta nueva al proveedor conserva la fecha que este devolvió, aunque difiera del día pedido. La entrada manual admite un valor sin fecha.
+
+El corte es el día de captura de los saldos en Costa Rica. Las referencias de CCSS y renta incluyen identificador, inicio de vigencia y marca de actualización cuando se proporcionan al generar. La consulta de saldos por sí sola no calcula nómina. «No aplica» identifica reglas ausentes en versiones nuevas y «Sin registro» señala evidencia histórica desconocida. Se respetan las referencias históricas disponibles.
+
+Desplegar primero la API y su tabla auxiliar según la sección ZA-162 de la guía de testing del backend.

@@ -5,6 +5,19 @@ import { formatReportMonth } from "./report-helpers"
 import styles from "./reports.module.css"
 
 export function ReportDetails({ report }: { report: ReportSnapshot }) {
+  const source =
+    new Map([
+      ["stored", "Registro de Zandaka"],
+      ["api", "tipodecambio.paginasweb.cr"],
+      ["manual", "Manual"],
+      ["none", "Sin cotización"],
+    ]).get(report.rateSource ?? "") ?? "Sin registro"
+  const reference = (id?: number | null, revision?: string | null) =>
+    id
+      ? "#" + id + (revision ? " · " + revision : "")
+      : report.capturedOn
+        ? "No aplica"
+        : "Sin registro"
   const amount = (value: number | null, currency: string) =>
     value === null ? "No disponible" : formatCurrency(value, currency)
   return (
@@ -33,9 +46,7 @@ export function ReportDetails({ report }: { report: ReportSnapshot }) {
           <dd>
             {report.exchangeRateUsed === null
               ? "No disponible"
-              : report.baseCurrency === "CRC"
-                ? `1 USD = ${amount(report.exchangeRateUsed, "CRC")}`
-                : `1 CRC = ${amount(report.exchangeRateUsed, "USD")}`}
+              : "1 USD = " + amount(report.exchangeRateUsed, "CRC")}
           </dd>
         </div>
         <div>
@@ -45,20 +56,30 @@ export function ReportDetails({ report }: { report: ReportSnapshot }) {
           </dd>
         </div>
         <div>
-          <dt>Regla CCSS conservada</dt>
-          <dd>{report.ccssRuleSetId ? `#${report.ccssRuleSetId}` : "Sin referencia conservada"}</dd>
+          <dt>Corte de saldos (Costa Rica)</dt>
+          <dd>{report.capturedOn ?? "Sin registro"}</dd>
         </div>
         <div>
-          <dt>Regla de renta conservada</dt>
+          <dt>Origen de la cotización</dt>
           <dd>
-            {report.incomeTaxRuleSetId
-              ? `#${report.incomeTaxRuleSetId}`
-              : "Sin referencia conservada"}
+            {source}
+            {report.exchangeRateId ? " #" + report.exchangeRateId : ""}
           </dd>
         </div>
         <div>
-          <dt>Fecha efectiva de cotización / corte</dt>
-          <dd>No conservados como campos independientes.</dd>
+          <dt>Fecha efectiva</dt>
+          <dd>
+            {report.rateEffectiveDate ??
+              (report.rateSource === "none" ? "No aplica" : "Sin registro")}
+          </dd>
+        </div>
+        <div>
+          <dt>CCSS</dt>
+          <dd>{reference(report.ccssRuleSetId, report.ccssRevision)}</dd>
+        </div>
+        <div>
+          <dt>Renta</dt>
+          <dd>{reference(report.incomeTaxRuleSetId, report.incomeTaxRevision)}</dd>
         </div>
       </dl>
       {report.notes && <p className="mt-4 whitespace-pre-wrap">{report.notes}</p>}
