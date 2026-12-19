@@ -22,8 +22,8 @@ export function AppliedHistoryFilters({
   onRemove: (key: string) => void
   onClear: () => void
 }) {
-  if (!filters.length)
-    return <p className="text-sm text-muted-foreground">Sin filtros aplicados.</p>
+  if (!filters.length) return null
+
   return (
     <section aria-label="Filtros aplicados" className="min-w-0 space-y-2">
       <p className="text-xs font-medium text-muted-foreground">

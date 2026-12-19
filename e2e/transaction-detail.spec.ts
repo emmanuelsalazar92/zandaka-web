@@ -229,7 +229,7 @@ test("closing with Escape preserves filters, page and scroll and restores the ac
   await page.goto("/transactions")
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await page.locator("#filter-keyword").fill("reserva familiar")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await page.getByRole("button", { name: "Página siguiente", exact: true }).click()
   const trigger = triggerFor(page, 19)
   await trigger.scrollIntoViewIfNeeded()
