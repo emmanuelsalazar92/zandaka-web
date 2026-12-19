@@ -4,6 +4,12 @@ El módulo aprobado se implementa en `/budgets` y `/budgets/plans/:uuid`. Compos
 
 ## Recorrido
 
+### Estado del borrador (ZA-164)
+
+«Nuevo» identifica un formulario intacto. Cualquier diferencia con el documento inicial o la última versión confirmada muestra «Cambios sin guardar». Durante el envío aparece «Guardando…». Un rechazo conserva la edición y muestra el error. Si se pierde la respuesta, «Guardado por confirmar» permite consultar el mismo identificador sin crear otro plan. «Borrador guardado» requiere una respuesta validada o una lectura del plan que confirme la revisión y el contenido pendientes. Al confirmar la primera escritura se abre la URL del plan y se libera el formulario nuevo. La copia de pestaña por sí sola nunca confirma el guardado.
+
+### Flujo
+
 1. **Crear presupuesto.** Elegir mes de uso y mes en que se recibió el ingreso. La entrada inicial es neto disponible; opcionalmente registrar salario bruto, CCSS/renta reales y dos quincenas. El comprobante debe cerrar en cero. No se aplican deducciones nuevamente al neto ni se calcula la renta con una cotización supuesta.
 2. **Tipo de cambio.** Introducir compra/venta del banco, fuente, fecha y margen. Se explica USD → CRC y CRC → USD, mostrando las tasas ajustadas y el redondeo dirigido. No usa automáticamente una tasa API.
 3. **Plan del mes.** Editar asignaciones de los grupos 50/30/20. Cada línea muestra reserva USD, importe de pago y sobre destino. El editor distingue fijo USD/CRC, porcentaje del neto y suscripción antes de impuesto; su desglose explica la conversión, el impuesto y los redondeos. Un porcentaje no se sube al dólar entero. Los grupos son referencias; no se obliga a gastarlos completos.

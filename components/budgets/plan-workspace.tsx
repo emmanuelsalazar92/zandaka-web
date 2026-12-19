@@ -158,13 +158,19 @@ export function BudgetPlanWorkspace({
   ]
   const retained = plan.options.accounts.find((a) => a.id === doc.retainedAccountId)
   const savedLabel =
-    status === "funded"
-      ? "Asignado a sobres"
-      : status === "finalized"
-        ? "Preparado"
-        : plan.dirty
-          ? "Cambios sin guardar"
-          : "Borrador guardado"
+    plan.pending?.kind === "save"
+      ? plan.busy
+        ? "Guardando…"
+        : "Guardado por confirmar"
+      : status === "funded"
+        ? "Asignado a sobres"
+        : status === "finalized"
+          ? "Preparado"
+          : plan.dirty
+            ? "Cambios sin guardar"
+            : saved
+              ? "Borrador guardado"
+              : "Nuevo"
   const recoveryControls = plan.pending ? (
     <div className={styles.actions}>
       <Button disabled={plan.busy} variant="outline" onClick={plan.reload}>
@@ -210,11 +216,13 @@ export function BudgetPlanWorkspace({
           </p>
         </div>
         <div className={styles.headingActions}>
-          <span className={styles.status}>{savedLabel}</span>
+          <span className={styles.status} role="status">
+            {savedLabel}
+          </span>
           {status === "draft" && (
             <Button onClick={() => plan.act("save")} disabled={locked || !plan.dirty}>
               <Save aria-hidden="true" className="mr-2 size-4" />
-              {plan.busy ? "Guardando…" : "Guardar borrador"}
+              Guardar borrador
             </Button>
           )}
           {status === "finalized" && (
