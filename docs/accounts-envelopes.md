@@ -4,6 +4,14 @@ Implementación del 6 de noviembre de 2026, en `staging`, con commit local. Sin 
 
 ## Cuentas: dónde está el dinero
 
+### Alcance y acciones (ZA-165)
+
+«Moneda del resumen» destaca el saldo registrado de todas las cuentas activas en esa moneda. «Moneda de la lista» filtra únicamente las filas junto con la búsqueda. El contador de la lista muestra su propio alcance. La confirmación de desactivación identifica la cuenta por nombre y moneda. Las acciones de edición y desactivación conservan el nombre de la cuenta en su etiqueta accesible.
+
+Web inicia «Permitir sobregiro» **activado** y envía siempre el booleano elegido en `allowOverdraft`. Si otro cliente omite el campo, la API usa `false` y escribe explícitamente `allow_overdraft` (0 o 1), independientemente del valor predeterminado de SQLite (1). El indicador registra la preferencia de la cuenta. No se usa para impedir movimientos que produzcan saldo negativo. Se conservan los valores existentes y las reglas de operación.
+
+### Consulta y creación
+
 La lectura usa el reporte existente de cuentas activas. Los saldos se presentan **por moneda**, sin sumar CRC y USD ni consultar una cotización para esta vista. El selector del protagonista cambia la moneda destacada; la lista tiene su propio filtro explícito. Una moneda con algún saldo desconocido queda por confirmar, conservando los demás importes conocidos.
 
 La lista agrupa por institución, ofrece búsqueda por nombre, orden y densidad Cómoda/Compacta. La ordenación por saldo separa monedas antes de comparar importes; la alfabética ordena por nombre. Cada fila declara banco, moneda, estado, saldo registrado y sobres activos, con accesos a sobres y movimientos. El saldo registrado de la cuenta no certifica una conciliación bancaria.
