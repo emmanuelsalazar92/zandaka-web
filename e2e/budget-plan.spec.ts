@@ -1112,6 +1112,99 @@ test("income reserve links a USD credit and transfer without posting movements",
   expect(state.bodies).toHaveLength(0)
 })
 
+test("an envelope transfer and an external payment have independent evidence after reload", async ({
+  page,
+}) => {
+  const plan = exampleSavedPlan()
+  const line = { ...plan.document.lines[3], name: "Curso", amount: "30.20" }
+  plan.document.lines = [line]
+  plan.calculation = calculateBudgetPlan(plan.document)
+  plan.status = "funded"
+  plan.receipt = {
+    requestId: crypto.randomUUID(),
+    revision: plan.revision,
+    date: "2026-11-01",
+    postedAt: "2026-11-04T02:15:00Z",
+    transactions: [
+      {
+        lineId: line.id,
+        transactionId: 301,
+        amount: "30.20",
+        currency: "USD",
+        sourceEnvelopeId: 11,
+        targetEnvelopeId: 12,
+        accountId: 1,
+      },
+    ],
+  }
+  plan.revision++
+  const state = await fixture(page, "success", plan)
+  const data: MonthStart = {
+    planId,
+    revision: plan.revision,
+    detachedCount: 0,
+    steps: [
+      {
+        key: "payment:" + line.id,
+        kind: "payment",
+        label: line.name,
+        planned: "30.20",
+        currency: "USD",
+        fromAccountId: 1,
+        fromEnvelopeId: 12,
+        toAccountId: null,
+        toEnvelopeId: null,
+        evidence: null,
+      },
+    ],
+  }
+  await page.route(/\/api\/budget-plans\/[^/]+\/month-start\?/, (route) =>
+    route.fulfill({ json: data }),
+  )
+  const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
+  const review = async () => {
+    await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
+    await expect(guide.getByText(/Confirmada el 3 nov.*2026.*8:15/)).toBeVisible()
+    await expect(guide.getByRole("link", { name: "Transferencia #301" })).toHaveAttribute(
+      "href",
+      "/transactions?movementId=301",
+    )
+    await expect(guide.getByText("Pago externo · Curso")).toBeVisible()
+  }
+  await open(page)
+  await review()
+  await expect(guide.getByText("Sin gasto vinculado")).toBeVisible()
+  await expect(guide.getByText("Pago verificado")).toHaveCount(0)
+  data.steps[0].evidence = {
+    current: true,
+    rate: null,
+    movements: [
+      {
+        id: 302,
+        date: "2026-11-05",
+        accountId: 1,
+        accountName: "Reserva USD",
+        envelopeId: 12,
+        amount: "30.20",
+        currency: "USD",
+      },
+    ],
+  }
+  await page.reload()
+  await review()
+  await expect(guide.getByText("Pago verificado")).toBeVisible()
+  await expect(guide.getByRole("link", { name: "Movimiento #302" })).toHaveAttribute(
+    "href",
+    "/transactions?movementId=302",
+  )
+  data.steps[0].evidence.current = false
+  await page.reload()
+  await review()
+  await expect(guide.getByText("Vínculo por revisar")).toBeVisible()
+  await expect(guide.getByText("Pago verificado")).toHaveCount(0)
+  expect(state.posted).toBe(0)
+})
+
 test("applying is explicit, single-shot and leaves a persistent receipt", async ({ page }) => {
   const state = await fixture(page)
   await open(page)
@@ -1126,7 +1219,7 @@ test("applying is explicit, single-shot and leaves a persistent receipt", async 
   await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
   await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()
   const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
-  await expect(guide.getByText("Confirmado · Movimiento 100", { exact: true })).toBeVisible()
+  await expect(guide.getByRole("link", { name: "Transferencia #100", exact: true })).toBeVisible()
   await expect(guide.getByText("Por verificar", { exact: true })).toHaveCount(2)
   await expect(page.getByRole("button", { name: "Asignar a sobres", exact: true })).toHaveCount(0)
 })
@@ -1293,7 +1386,7 @@ for (const mode of ["lost-fund", "malformed-fund"] as const)
       page.getByRole("button", { name: "Consultar resultado", exact: true }),
     ).toBeVisible()
     expect(state.posted).toBe(1)
-    await expect(page.getByText(/Confirmado · Movimiento/)).toHaveCount(0)
+    await expect(page.getByRole("link", { name: /Transferencia #/ })).toHaveCount(0)
     await page.getByRole("button", { name: "Consultar resultado", exact: true }).click()
     await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
     await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()

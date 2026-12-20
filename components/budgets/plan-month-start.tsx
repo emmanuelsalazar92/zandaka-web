@@ -1,7 +1,9 @@
+import Link from "next/link"
+
 import type { BudgetPlanDocument, PlanCalculation } from "@/lib/budget-plan"
 import type { PlanOptions, PlanReceipt } from "@/lib/budget-plan-api"
 import { formatPlanMoney as money, planDecimal } from "@/lib/budget-plan-view"
-import { formatIsoDateOnly } from "@/lib/date-only"
+import { formatAccountingTimestamp, formatIsoDateOnly } from "@/lib/date-only"
 import { decimal } from "@/lib/money"
 
 import { PlanMonthStartActions, useMonthStart } from "./plan-month-start-actions"
@@ -70,11 +72,7 @@ export function PlanMonthStart({
           ? (source?.categoryName ?? `Sobre #${sourceId}`)
           : "Por confirmar",
       amount: transaction?.amount ?? result?.payAmount ?? null,
-      status: transaction
-        ? "Confirmado"
-        : result && destination && eligibleSource
-          ? "Previsto"
-          : "Pendiente",
+      status: result && destination && eligibleSource ? "Previsto" : "Pendiente",
     }
   })
   const crcSteps = steps.filter((step) => step.line.payCurrency === "CRC")
@@ -166,11 +164,12 @@ export function PlanMonthStart({
           </dl>
         </li>
         <li>
-          <h3 className="font-semibold">Pagos y distribución</h3>
-          <p className="text-sm text-muted-foreground">
-            Los importes a sobres forman parte de los compromisos. Los pagos externos quedan por
-            verificar.
-          </p>
+          <h3 className="font-semibold">Asignación a sobres</h3>
+          {receipt && (
+            <p className="text-sm text-muted-foreground">
+              Confirmada el {formatAccountingTimestamp(receipt.postedAt)} · Costa Rica
+            </p>
+          )}
           {steps.length > 0 && (
             <ul className="mt-2 divide-y text-sm">
               {steps.map(
@@ -187,8 +186,16 @@ export function PlanMonthStart({
                         {money(amount, line.payCurrency)}
                       </p>
                       <p className="text-muted-foreground">
-                        {status}
-                        {transaction && ` · Movimiento ${transaction.transactionId}`}
+                        {transaction ? (
+                          <Link
+                            className="text-primary underline"
+                            href={`/transactions?movementId=${transaction.transactionId}`}
+                          >
+                            Transferencia #{transaction.transactionId}
+                          </Link>
+                        ) : (
+                          status
+                        )}
                       </p>
                     </div>
                   </li>

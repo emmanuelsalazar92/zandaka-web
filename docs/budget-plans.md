@@ -37,6 +37,8 @@ Los orígenes y destinos provienen de las cuentas y sobres seleccionados en el p
 
 ## Confirmar movimientos de inicio de mes
 
+ZA-170 · La asignación a sobres usa el recibo validado del plan. Cada línea enlaza su transferencia y la hora de confirmación corresponde a `postedAt` en Costa Rica, independiente de la fecha contable. El pago externo requiere un gasto vinculado al paso `payment:<lineId>` de la revisión vigente, con una línea de débito de la cuenta, sobre y moneda del destino. «Sin gasto vinculado» indica ausencia de evidencia en ese paso. Un vínculo anterior sigue consultable y queda por revisar. La coincidencia de importes por sí sola nunca verifica un pago.
+
 En **Revisar sobres**, elige **Vincular movimiento** para consultar la ficha por ID. Puedes buscar esos IDs en Movimientos. Para una conversión hecha en el banco, selecciona la salida en USD y la entrada en CRC. La revisión muestra cuentas, sobres, importes reales y diferencias frente a lo previsto. Al confirmar, la tasa ejecutada se calcula como CRC recibidos ÷ USD entregados. Para un pago externo, selecciona el gasto del sobre correspondiente.
 
 Después de vincular la conversión, puedes revisar el traslado en CRC entre el sobre que recibió el abono y el sobre que abastece las asignaciones en otra cuenta. **Preparar transferencia** abre el compositor con origen, destino e importe previsto. Revisa el importe real antes de guardar. Si se pierde la respuesta, **Recuperar transferencia** reintenta los mismos datos e identifica el mismo movimiento. La acción **Asignar a sobres** conserva el flujo y el recibo de fondeo existente.

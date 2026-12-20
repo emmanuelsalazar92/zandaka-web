@@ -707,8 +707,8 @@ export function BudgetPlanWorkspace({
                 <ul className={styles.reviewResult}>
                   {saved.receipt.transactions.map((t) => (
                     <li key={t.transactionId}>
-                      <Link href={`/transactions?accountId=${t.accountId}`}>
-                        Movimiento {t.transactionId}
+                      <Link href={`/transactions?movementId=${t.transactionId}`}>
+                        Transferencia #{t.transactionId}
                       </Link>{" "}
                       · {money(t.amount, t.currency)}
                     </li>
