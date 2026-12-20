@@ -73,6 +73,8 @@ El listado en /budgets usa el mismo ancho, márgenes y superficie Marea de Conci
 
 ## Precisión y accesibilidad
 
+ZA-169 · Cada grupo muestra el libre o el exceso en positivo. Si restar los importes visibles cambia el resultado, se muestra la operación previa al redondeo. Con más de seis decimales se indica el orden del cálculo para evitar truncar una igualdad. Con USD 100,25 netos, el 30 % es 30,075 y se presenta como 30,08. Asignar 30,20 deja un libre interno de −0,125 y un exceso visible de USD 0,13. Si una diferencia distinta de cero redondea a cero, se muestra «menos de USD 0,01». Esto solo afecta a la presentación.
+
 Los cálculos usan Decimal con 60 dígitos de precisión y cadenas de resultados. El formateo a dos decimales es el último paso de presentación. Los pagos a sobres se liquidan a centavos HALF_UP; el porcentaje conserva precisión intermedia y su explicación muestra el valor anterior. La reserva y el libre pueden tener más precisión que su etiqueta de pantalla. El [contrato API](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/budget-plans.md) documenta las fórmulas y los límites.
 
 El orden DOM sigue encabezado, neto, pestañas, contenido y resumen del día 1. Las pestañas admiten flechas, Home/End y selección con foco; los diálogos usan Radix, etiquetas asociadas, foco contenido y cancelación. El diseño refluye según ancho disponible y tamaño del texto, sin depender solo del viewport. Se verifican 360/390/1440 px, claro/oscuro y texto 100/200 %, con axe y geometría sin desbordamiento. Los controles principales conservan 44 px de altura mínima.

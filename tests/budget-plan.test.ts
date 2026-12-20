@@ -1,11 +1,35 @@
 import { describe, expect, it } from "vitest"
 
 import { calculateBudgetPlan } from "@/lib/budget-plan"
-import { formatPlanMoney } from "@/lib/budget-plan-view"
+import { formatPlanMoney, groupBalanceView } from "@/lib/budget-plan-view"
 
 import { exampleDocument } from "./fixtures/budget-plan"
 
 describe("monthly budget planning", () => {
+  it.each([
+    ["30.20", "-0.125", "Exceso", "USD 0,13", "30,20 − 30,075 = 0,125"],
+    ["30.07", "0.005", "Libre", "USD 0,01", null],
+    ["30.08", "-0.005", "Exceso", "USD 0,01", "30,08 − 30,075 = 0,005"],
+    ["30.075", "0", "Libre", "USD 0,00", null],
+    ["30.076", "-0.001", "Exceso", "menos de USD 0,01", "30,076 − 30,075 = 0,001"],
+  ])(
+    "compares the exact 30 percent reference with %s USD",
+    (amount, free, label, display, detail) => {
+      const doc = exampleDocument()
+      doc.incomeMode = "net"
+      doc.income.net = "100.25"
+      doc.lines = [{ ...doc.lines[3], group: 30, amount }]
+      const result = calculateBudgetPlan(doc)
+      expect(result.closing).toBe("0")
+      const group = result.groups[1]
+      expect(group).toMatchObject({ group: 30, cap: "30.075", free })
+      const view = groupBalanceView(group)
+      expect(view.label).toBe(label)
+      expect(view.amount.replace(/\s/g, " ")).toBe(display)
+      if (detail) expect(view.detail).toContain(detail)
+      else expect(view.detail).toBeNull()
+    },
+  )
   it("keeps percentage precision before deriving CRC and settles only the envelope amount", () => {
     const doc = exampleDocument()
     doc.income.gross = "3600.05"

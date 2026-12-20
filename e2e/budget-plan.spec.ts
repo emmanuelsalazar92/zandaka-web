@@ -435,6 +435,25 @@ test("net income stays independent from deductions and assignment edits persist 
   expect(state.saved.document.income.net).toBe("3000")
   expect(state.posted).toBe(0)
 })
+test("group 30 explains the half-cent excess next to the rounded totals", async ({ page }) => {
+  const plan = exampleSavedPlan()
+  plan.document.incomeMode = "net"
+  plan.document.income.net = "100.25"
+  plan.document.lines = [{ ...plan.document.lines[3], group: 30, amount: "30.20" }]
+  plan.calculation = calculateBudgetPlan(plan.document)
+  await fixture(page, "success", plan)
+  await open(page)
+  const group = page.getByRole("region", { name: "Grupo 30" })
+  for (const text of [
+    "Referencia 30 % · USD 30,08",
+    "Asignado USD 30,20",
+    "Exceso USD 0,13",
+    "30,20 − 30,075 = 0,125",
+  ]) {
+    await expect(group.getByText(text)).toBeVisible()
+  }
+})
+
 test("leaving an empty budget creates no draft", async ({ page }) => {
   const state = await fixture(page, "new")
   await page.goto("/budgets/plans/new")

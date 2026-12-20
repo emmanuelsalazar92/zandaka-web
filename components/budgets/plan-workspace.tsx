@@ -17,7 +17,11 @@ import { Feedback, LoadingState } from "@/components/ui/feedback"
 import { Input } from "@/components/ui/input"
 import { calculateBudgetPlan, type BudgetPlanDocument, type PlanLine } from "@/lib/budget-plan"
 import { planDocumentSchema, planRequest, type FundingPreview } from "@/lib/budget-plan-api"
-import { formatPlanMoney as money, planDecimal as decimal } from "@/lib/budget-plan-view"
+import {
+  formatPlanMoney as money,
+  groupBalanceView,
+  planDecimal as decimal,
+} from "@/lib/budget-plan-view"
 import { formatIsoDateOnly, getAccountingDate } from "@/lib/date-only"
 import { secureUuid } from "@/lib/uuid"
 
@@ -358,12 +362,13 @@ export function BudgetPlanWorkspace({
             ) : (
               ([50, 30, 20] as const).map((group) => {
                 const summary = c.groups.find((g) => g.group === group)
+                const balance = summary && groupBalanceView(summary)
                 return (
                   <section key={group} className={styles.group} aria-label={`Grupo ${group}`}>
                     <div className={styles.groupHeader}>
                       <h3>Grupo {group}</h3>
                       <span>
-                        {group} % ·{" "}
+                        Referencia {group} % ·{" "}
                         {money(
                           summary?.cap ??
                             (c.net === null ? null : decimal(c.net).mul(group).div(100).toFixed()),
@@ -420,12 +425,10 @@ export function BudgetPlanWorkspace({
                       })}
                     <div className={styles.groupFooter}>
                       <span>Asignado {money(summary?.assigned ?? null)}</span>
-                      <strong
-                        className={summary && decimal(summary.free).lt(0) ? styles.over : undefined}
-                      >
-                        {summary && decimal(summary.free).lt(0) ? "Sobre referencia" : "Libre"}{" "}
-                        {money(summary?.free ?? null)}
+                      <strong className={balance?.over ? styles.over : undefined}>
+                        {balance ? `${balance.label} ${balance.amount}` : "Libre por confirmar"}
                       </strong>
+                      {balance?.detail && <span className={styles.rounding}>{balance.detail}</span>}
                     </div>
                   </section>
                 )
