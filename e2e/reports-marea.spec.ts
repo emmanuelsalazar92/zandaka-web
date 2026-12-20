@@ -112,6 +112,9 @@ test("version selection and comparison are read-only and preserve the stored val
   await page.goto("/reports")
   await expect(page.getByLabel("Versión a consultar")).toHaveValue("1")
   const actions = reportMenu(page)
+  await expect(actions).toHaveAccessibleName(
+    /Más acciones de reportes · noviembre.*2026, versión 2/i,
+  )
   await actions.focus()
   await page.keyboard.press("Enter")
   await page.getByRole("menuitem", { name: "Comparar versiones" }).focus()

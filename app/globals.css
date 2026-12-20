@@ -285,6 +285,13 @@ summary {
   transition-duration: var(--motion-enter);
 }
 
+/* Preserve keyboard focus when validation replaces a control's ring with a translucent one. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])
+  [aria-invalid="true"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

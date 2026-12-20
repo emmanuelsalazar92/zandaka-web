@@ -336,7 +336,7 @@ export function TransactionDetailDialog({
               <div className="min-w-0">
                 <dt className="text-muted-foreground">Fecha de registro</dt>
                 <dd className="mt-1 font-medium">{formatAccountingTimestamp(detail.createdAt)}</dd>
-                <dd className="mt-1 text-xs text-muted-foreground">
+                <dd className="mt-1 text-sm text-muted-foreground">
                   {ACCOUNTING_TIME_ZONE} · Puede diferir de la fecha contable.
                 </dd>
               </div>
@@ -370,7 +370,7 @@ export function TransactionDetailDialog({
               <ol className="mt-2 divide-y divide-border">
                 {detail.lines.map((line, index) => (
                   <li key={line.id} className="min-w-0 py-4 [overflow-wrap:anywhere]">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <p className="text-sm font-medium text-muted-foreground">
                       Línea {index + 1} ·{" "}
                       {line.amount < 0
                         ? "Salida"
@@ -426,7 +426,7 @@ export function TransactionDetailDialog({
           </div>
         )}
         {!review && (
-          <DialogFooter className="sticky bottom-0 min-w-0 border-t bg-card pt-3">
+          <DialogFooter className="min-w-0 border-t bg-card pt-3">
             {!readOnly && detail?.type === "EXPENSE" && userId && link?.state !== "linked" && (
               <Button asChild variant="ghost">
                 <Link href={`/budgets?subscriptionCharge=${detail.id}`}>

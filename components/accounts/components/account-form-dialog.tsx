@@ -157,7 +157,7 @@ export function AccountFormDialog({
               <Input id={`${idPrefix}-currency`} value={formData.currency} disabled />
             )}
           </AccessibleField>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm leading-relaxed text-muted-foreground">
             La institución y la moneda se conservan después de crear la cuenta. No se agregan fondos
             con este formulario.
           </p>

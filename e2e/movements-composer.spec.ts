@@ -358,12 +358,53 @@ for (const mode of ["lost", "malformed"] as const)
     expect(state.posts).toHaveLength(1)
   })
 
+for (const [width, height] of [
+  [588, 485],
+  [294, 242],
+]) {
+  test(`short viewport ${width}x${height}: keyboard save and navigation restore focus`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    const model = await fixture(page)
+    const dialog = await open(page)
+    await fill(page)
+    const input = dialog.getByLabel(/^Importe 1/)
+    await input.fill("0")
+    await input.press("Tab")
+    await page.keyboard.press("Shift+Tab")
+    await expect(input).toBeFocused()
+    await expect(input).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole("alert").first()).toBeInViewport()
+    await expect(dialog.locator('[data-slot="dialog-footer"]')).toHaveCSS("position", "static")
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await input.fill("45")
+    await input.press("Tab")
+    const save = dialog.getByRole("button", { name: "Guardar gasto" })
+    await save.focus()
+    await expect(save).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press("Enter")
+    await expect(dialog).toBeHidden()
+    expect(model.posts).toHaveLength(1)
+    await expect(page.getByRole("button", { name: "Nuevo movimiento", exact: true })).toBeFocused()
+    const nav = page.getByRole("button", { name: "Abrir navegación" })
+    await nav.press("Enter")
+    const sheet = page.getByRole("dialog", { name: "Navegación" })
+    const close = sheet.getByRole("button", { name: "Cerrar", exact: true })
+    await expect(close).toBeInViewport({ ratio: 1 })
+    await close.press("Enter")
+    await expect(nav).toBeFocused()
+  })
+}
+
 test("a definitive rejection preserves editable input", async ({ page }) => {
+  await page.setViewportSize({ width: 588, height: 485 })
   await fixture(page, "rejected")
   const dialog = await open(page)
   await fill(page)
   await dialog.getByRole("button", { name: "Guardar gasto", exact: true }).click()
   await expect(dialog.getByText(/ya no está activo/)).toBeVisible()
+  await expect(dialog.getByText("Revisa el movimiento", { exact: true })).toBeInViewport()
   await expect(dialog.getByLabel(/^Importe 1/)).toHaveValue("-0.02")
   await expect(dialog.getByRole("button", { name: "Guardar gasto", exact: true })).toBeEnabled()
   await expect(dialog.getByRole("button", { name: "Actualizar opciones" })).toBeEnabled()

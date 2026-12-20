@@ -38,6 +38,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -264,6 +265,9 @@ export function ReportsContent() {
     }
   }
 
+  const menuLabel = selectedReport
+    ? `Más acciones de reportes · ${formatReportMonth(selectedReport.reportMonth)}, versión ${selectedReport.version}`
+    : "Más acciones de reportes"
   return (
     <div
       className={`marea-surface min-w-0 space-y-6 rounded-2xl bg-background p-3 sm:p-5 ${styles.page}`}
@@ -271,12 +275,7 @@ export function ReportsContent() {
       <PageHeader title={<>Reportes</>} actionsLabel="Acciones de reportes">
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button
-              ref={menuTrigger}
-              variant="outline"
-              aria-label="Más acciones de reportes"
-              title="Más acciones de reportes"
-            >
+            <Button ref={menuTrigger} variant="outline" aria-label={menuLabel} title={menuLabel}>
               <Ellipsis aria-hidden="true" className="size-5" />
             </Button>
           </DropdownMenuTrigger>
@@ -296,6 +295,14 @@ export function ReportsContent() {
             >
               Actualizar archivo
             </DropdownMenuItem>
+            {selectedReport && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-sm text-muted-foreground">
+                  {formatReportMonth(selectedReport.reportMonth)} · v{selectedReport.version}
+                </DropdownMenuLabel>
+              </>
+            )}
             {comparisonVersions.length > 0 && (
               <DropdownMenuItem
                 className="min-h-11"
