@@ -28,6 +28,8 @@ import {
 } from "@/lib/transaction-detail"
 import { formatTransactionFullDate, getTransactionTypeMeta } from "@/lib/transaction-timeline"
 
+import { MovementCorrection } from "./movement-correction"
+
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string; retry: boolean }
@@ -410,19 +412,28 @@ export function TransactionDetailDialog({
                 ))}
               </ol>
             </section>
-            <div
-              className="flex min-w-0 gap-3 border-t pt-4 text-sm text-muted-foreground"
-              role="note"
-            >
-              <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 space-y-1">
-                <p className="font-medium text-foreground">Consulta de solo lectura</p>
-                <p>
-                  Editar o borrar no está disponible: todavía no existe un flujo de corrección
-                  histórica con trazabilidad. Esta ficha no modifica saldos.
-                </p>
+            {detail.correction.available && !readOnly && userId ? (
+              <MovementCorrection
+                key={detail.id}
+                detail={detail}
+                revision={detail.correction.revision}
+                onSaved={() => {
+                  setTransferNotice("Corrección registrada")
+                  refresh()
+                }}
+              />
+            ) : (
+              <div
+                className="flex min-w-0 gap-3 border-t pt-4 text-sm text-muted-foreground"
+                role="note"
+              >
+                <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium text-foreground">Consulta de solo lectura</p>
+                  <p>Editar o borrar no está disponible en esta consulta.</p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
         {!review && (

@@ -24,7 +24,16 @@ Cada apertura realiza una petición de solo lectura y `no-store`. Cerrar cancela
 
 Zod verifica ID/usuario de la solicitud, IDs de línea únicos e importes numéricos finitos. Una respuesta incompleta o de otro movimiento se trata como error; no aparece una ficha parcial presentada como éxito. No se muestran mensajes internos del servidor. React presenta descripciones y nombres como texto, sin HTML.
 
-La ficha es de solo lectura. La API no tiene un flujo auditado de edición, borrado o reversión histórica; se explica y no se muestran botones inoperantes. Esto describe la capacidad del producto, no un supuesto rol del usuario. No se incorpora una política nueva de permisos. `userId` sigue el contrato actual y **no constituye autenticación**; el endpoint restringe la consulta al propietario solicitado y protege nombres relacionados, sin sustituir una futura capa de identidad.
+### Correcciones auditadas (ZA-168)
+
+Desde Movimientos, la ficha ofrece «Correcciones» cuando la API habilita el flujo para el propietario. Las consultas desde Proyectos y las vistas previas de contrapartes son de solo lectura. El parámetro `userId` no autentica. El acceso a los recibos y a la corrección requiere una clave personal independiente del diagnóstico. La Web solo la acepta en un contexto seguro del navegador (localhost o HTTPS), la mantiene en memoria mientras el diálogo está abierto y la envía en Authorization. No usar una URL HTTP de la LAN para introducir claves.
+
+1. Abrir la ficha y consultar el historial con la clave. Si existe un recibo previo, expandir «Historial» para consultar actor, fecha, motivo y cambio por línea.
+2. Revisar descripción e importe positivo sin signo (punto decimal). Escribir un motivo y elegir «Revisar impacto». El servidor determina el signo, los dos extremos de un traslado y los bloqueos por vínculos o conciliaciones.
+3. Verificar el antes, después y diferencia de cada sobre. «Volver» permite modificar la propuesta sin escribir. «Confirmar corrección» registra la revisión y actualiza la ficha y el listado.
+4. Si se pierde la respuesta, «Reintentar la misma solicitud» conserva el identificador. Tras cerrar o recargar, consultar el historial antes de iniciar otra corrección. Una revisión obsoleta se rechaza.
+
+La prueba de navegador `e2e/transaction-detail.spec.ts` simula pérdida de respuesta tras guardar y comprueba la identidad de ambos envíos, la confirmación y la lectura del recibo. El bloque requiere preparar la API según `docs/deploy-testing.md` de zandaka-api. Mantener deshabilitada la función si la Web instalada solo admite el contrato original.
 
 ## Pruebas y entrega
 
