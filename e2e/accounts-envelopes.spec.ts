@@ -373,6 +373,39 @@ test("switching currency/account cancels stale envelopes and never relabels a pr
   ).toHaveCount(0)
 })
 
+test("nine positive envelopes show Top 3 and the remaining six in the same currency", async ({
+  page,
+}) => {
+  const model = await fixture(page)
+  model.rows[1] = [5936, 1456, 1040, 500, 400, 300, 200, 100, 68].map((balance, i) => ({
+    ...model.rows[1][i],
+    balance,
+  }))
+  await page.goto("/envelopes?accountId=1")
+  const hero = page.getByRole("region", { name: "Saldo y distribución de sobres" })
+  await expect(hero.getByRole("heading", { name: /Top 3/ })).toBeVisible()
+  await expect(hero.getByText("Otros (6)")).toBeVisible()
+  await expect(hero.locator("strong")).toHaveText(["59,36%", "14,56%", "10,4%", "15,68%"])
+  await choose(page, "Cuenta de los sobres", "Cuenta de viajes USD")
+  await expect(hero.getByText("Experiencias")).toBeVisible()
+  await expect(hero.getByText(/Top 3|Otros/)).toHaveCount(0)
+  await expect(hero.locator("strong")).toHaveCount(2)
+  expect(model.writes).toEqual([])
+})
+
+test("zero balances have no bars and very small shares remain visible", async ({ page }) => {
+  const model = await fixture(page)
+  model.rows[1] = model.rows[1].slice(0, 3).map((row) => ({ ...row, balance: 0 }))
+  await page.goto("/envelopes?accountId=1")
+  const hero = page.getByRole("region", { name: "Saldo y distribución de sobres" })
+  await expect(hero.getByText("Sin saldos positivos para repartir.")).toBeVisible()
+  await expect(hero.locator("strong")).toHaveCount(0)
+  model.rows[1][0].balance = 100000
+  model.rows[1][1].balance = 1
+  await page.reload()
+  await expect(hero.locator("strong")).toHaveText([">99,99%", "<0,01%"])
+})
+
 test("missing balances remain unknown while known negatives are still actionable", async ({
   page,
 }) => {

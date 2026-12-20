@@ -26,6 +26,8 @@ El protagonista suma exclusivamente **sobres activos de la cuenta seleccionada**
 
 El reparto usa la suma de saldos positivos como denominador. Negativos y ceros no participan en sus barras/porcentajes, pero los negativos sí forman parte del saldo firmado. Si falta un saldo se retienen total y porcentajes como por confirmar; los negativos conocidos siguen siendo revisables. Los estados son Saldo positivo, Sin saldo, Saldo negativo y Por confirmar. Ninguna participación equivale a salud, suficiencia o cumplimiento de una meta.
 
+**ZA-166.** En cuentas con más de tres sobres, «Top 3» identifica los tres mayores saldos positivos cuando hay al menos tres. «Otros» agrupa los positivos restantes e indica cuántos son. Se suman sus importes antes de calcular el porcentaje sobre la misma base, sin restar porcentajes redondeados. Con nueve sobres, 59,36 %, 14,56 % y 10,4 % dejan 15,68 % para los otros seis. Cada proporción se redondea por separado a dos decimales y puede haber diferencias de centésimas en la suma. Los extremos parciales se indican como `<0,01%` o `>99,99%`. Sin saldo positivo o con una base desconocida se omiten las barras.
+
 Búsqueda sin sensibilidad a acentos, orden, filtros de estado y densidad actúan localmente: no vuelven a consultar la API ni cambian el saldo/denominador global de la cuenta. Los vacíos distinguen ausencia de sobres de ausencia de coincidencias; los errores no se convierten en cero. Cada fila abre todos los movimientos de ese sobre.
 
 ## Instituciones y categorías dentro de la tarea

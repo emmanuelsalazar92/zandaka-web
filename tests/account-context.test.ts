@@ -65,6 +65,19 @@ describe("account and envelope context", () => {
     expect(result.share(rows[2])).toBeNull()
     expect(result.share(rows[3])).toBeNull()
   })
+  it("groups the remaining positive balances before rounding without changing the source order", () => {
+    const rows = envelopes([1, 2, 3, 4, 5, 6, 0, -10])
+    const result = contextDistribution(rows)
+    expect(result.positive).toBe(21)
+    expect(result.bars.map((bar) => bar.share)).toEqual([28.57, 23.81, 19.05, 28.57])
+    expect(result.bars[3].name).toBe("Otros (3)")
+    expect(rows[0].balance).toBe(1)
+    expect(contextDistribution(envelopes([1, 1, 1])).bars.map((bar) => bar.share)).toEqual([
+      33.33, 33.33, 33.33,
+    ])
+    expect(contextDistribution(envelopes([0, -1])).bars).toEqual([])
+    expect(contextDistribution(envelopes([1, null])).bars).toEqual([])
+  })
   it("keeps known negatives visible while unknown data withholds the total and shares", () => {
     const rows = envelopes([null, -10, 50])
     const result = contextDistribution(rows)

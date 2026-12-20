@@ -124,6 +124,27 @@ export function contextTotals(accounts: AccountUi[]) {
     return { currency, total, count: rows.length }
   })
 }
+function distributionBars(rows: ContextEnvelope[], base: number) {
+  const ranked = rows
+    .filter((row) => row.balance !== null && row.balance > 0)
+    .sort((a, b) => b.balance! - a.balance!)
+  const bars = ranked.slice(0, 3).map((row) => ({
+    key: String(row.id),
+    name: row.name,
+    share: percentageFromAmount(row.balance!, base),
+  }))
+  if (ranked.length > 3) {
+    const rest = ranked.slice(3)
+    const amount = sumMoney(rest.map((row) => row.balance!))
+    bars.push({
+      key: "others",
+      name: `Otros (${rest.length})`,
+      share: percentageFromAmount(amount, base),
+    })
+  }
+  return bars
+}
+
 export function contextDistribution(rows: ContextEnvelope[]) {
   const known = rows.every((row) => row.balance !== null)
   const negative = rows.filter((row) => row.balance !== null && row.balance < 0)
@@ -136,6 +157,7 @@ export function contextDistribution(rows: ContextEnvelope[]) {
     return {
       total,
       positive,
+      bars: positive ? distributionBars(rows, positive) : [],
       negative,
       share: (row: ContextEnvelope) =>
         positive !== null && positive > 0 && row.balance !== null && row.balance > 0
@@ -146,6 +168,7 @@ export function contextDistribution(rows: ContextEnvelope[]) {
     return {
       total: null,
       positive: null,
+      bars: [],
       negative,
       share: (_row: ContextEnvelope): number | null => null,
     }
