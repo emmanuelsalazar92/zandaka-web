@@ -46,6 +46,24 @@ const outcomeMessages = {
   invalid: "La respuesta del diagnóstico no se pudo verificar.",
 }
 
+// PasswordCredential is optional in Chromium and absent in some DOM typings.
+const operatorId = "zandaka-operator"
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/
+function passwordManager() {
+  if (
+    !window.isSecureContext ||
+    window.top !== window ||
+    location.hostname !== "127.0.0.1" ||
+    !navigator.credentials
+  )
+    return undefined
+  return (
+    window as Window & {
+      PasswordCredential?: new (data: { id: string; password: string }) => Credential
+    }
+  ).PasswordCredential
+}
+
 type Reading = {
   attempt: number
   outcome: Outcome
@@ -110,6 +128,8 @@ function HealthRow({ row }: { row: Row }) {
 
 export function HealthConsole() {
   const operatorToken = useRef<string>(undefined)
+  const remember = useRef(false)
+  const [managerMessage, setManagerMessage] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [reading, setReading] = useState<Reading>()
   const [clock, setClock] = useState(0)
@@ -121,6 +141,13 @@ export function HealthConsole() {
     const token = window.isSecureContext ? operatorToken.current : undefined
     function complete(outcome: Outcome) {
       const receivedAt = Date.now()
+      const Password = passwordManager()
+      if (remember.current && token && Password && outcome.kind === "report") {
+        void navigator.credentials
+          .store(new Password({ id: operatorId, password: token }))
+          .catch(() => setManagerMessage("No se pudo guardar el acceso en este navegador."))
+      }
+      remember.current = false
       if (outcome.kind === "restricted" || outcome.kind === "disabled")
         operatorToken.current = undefined
       setReading((previous) => ({
@@ -286,7 +313,9 @@ export function HealthConsole() {
               if (!window.isSecureContext) return
               const form = event.currentTarget
               const token = new FormData(form).get("operator-token")
-              if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return
+              if (typeof token !== "string" || !tokenPattern.test(token)) return
+              setManagerMessage("")
+              remember.current = new FormData(form).has("remember")
               operatorToken.current = token
               form.reset()
               setAttempt((value) => value + 1)
@@ -306,12 +335,57 @@ export function HealthConsole() {
               />
             </div>
             <Button type="submit">Consultar diagnóstico</Button>
+            {passwordManager() && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async (event) => {
+                    const button = event.currentTarget
+                    setManagerMessage("")
+                    try {
+                      const options: CredentialRequestOptions & { password: boolean } = {
+                        password: true,
+                        mediation: "required",
+                      }
+                      const saved = await navigator.credentials.get(options)
+                      if (!button.isConnected) return
+                      if (
+                        saved?.type === "password" &&
+                        saved.id === operatorId &&
+                        "password" in saved &&
+                        typeof saved.password === "string" &&
+                        tokenPattern.test(saved.password)
+                      ) {
+                        operatorToken.current = saved.password
+                        setAttempt((value) => value + 1)
+                        return
+                      }
+                    } catch {
+                      // Cancellation and unsupported stores fall back to manual access.
+                    }
+                    setManagerMessage("No se seleccionó un acceso de Zandaka.")
+                  }}
+                >
+                  Usar acceso guardado
+                </Button>
+                <label className="flex w-full items-center gap-2 text-sm">
+                  <input type="checkbox" name="remember" />
+                  Guardar en el gestor de contraseñas de este navegador
+                </label>
+              </>
+            )}
           </form>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Abre la consola por HTTPS para ingresar el token de operador.
+            Usa el túnel de operador en Windows o abre la consola por HTTPS.
           </p>
         ))}
+      {managerMessage && (
+        <p role="status" className="text-sm">
+          {managerMessage}
+        </p>
+      )}
       {!busy &&
         reading?.usedAccess &&
         unavailable !== "restricted" &&
@@ -320,6 +394,7 @@ export function HealthConsole() {
             variant="outline"
             onClick={() => {
               operatorToken.current = undefined
+              setManagerMessage("")
               setReading(undefined)
               setAttempt((value) => value + 1)
             }}

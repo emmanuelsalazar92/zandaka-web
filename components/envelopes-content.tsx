@@ -43,6 +43,12 @@ import { cn } from "@/lib/utils"
 
 const loadAccounts = async (signal: AbortSignal) =>
   parseContextAccounts(await contextRead("/reports/account-balances?isActive=true", signal))
+function formatShare(share: number, partial: boolean) {
+  if (share === 0) return "<0,01%"
+  if (partial && share === 100) return ">99,99%"
+  return `${share.toLocaleString("es-CR")}%`
+}
+
 export function EnvelopesContent() {
   const accounts = useContextRead("accounts", loadAccounts)
   const [accountId, setAccountId] = React.useState("")
@@ -119,13 +125,6 @@ export function EnvelopesContent() {
       setBusy(false)
     }
   }
-  const top =
-    distribution.positive !== null
-      ? rows
-          .filter((row) => row.balance !== null && row.balance > 0)
-          .sort((a, b) => b.balance! - a.balance!)
-          .slice(0, 3)
-      : []
   return (
     <div
       className={cn(
@@ -238,8 +237,8 @@ export function EnvelopesContent() {
                       </p>
                     )}
                     <p className={styles.heroCaption}>
-                      {available ? `${rows.length} sobres activos. ` : ""}La distribución describe
-                      saldos, no metas ni suficiencia de fondos.
+                      {available &&
+                        `${rows.length} ${rows.length === 1 ? "sobre activo" : "sobres activos"}`}
                     </p>
                     {available && distribution.negative.length > 0 && (
                       <a
@@ -259,24 +258,27 @@ export function EnvelopesContent() {
                     )}
                   </div>
                   <div>
-                    <h3 className="text-sm font-semibold">Reparto de saldos positivos</h3>
+                    <h3 className="text-sm font-semibold">
+                      {rows.length > 3 && distribution.bars.length >= 3
+                        ? "Top 3 · Saldos positivos"
+                        : "Reparto de saldos positivos"}
+                    </h3>
                     <p className={styles.heroCaption}>
                       Base{" "}
                       {available && distribution.positive !== null
                         ? formatCurrency(distribution.positive, selected.currency)
                         : "por confirmar"}
-                      . Negativos y ceros no forman parte del reparto.
                     </p>
-                    {top.map((row) => (
-                      <div key={row.id} className="mt-4">
+                    {distribution.bars.map((bar) => (
+                      <div key={bar.key} className="mt-4">
                         <div className="flex flex-wrap justify-between gap-2 text-sm">
-                          <span>{row.name}</span>
-                          <strong>{distribution.share(row)?.toLocaleString("es-CR")}%</strong>
+                          <span>{bar.name}</span>
+                          <strong>{formatShare(bar.share, distribution.bars.length > 1)}</strong>
                         </div>
                         <div className={styles.bar} aria-hidden="true">
                           <span
                             style={{
-                              width: `${distribution.share(row)}%`,
+                              width: `${bar.share}%`,
                               background: "var(--hero-foreground)",
                             }}
                           />
@@ -284,14 +286,11 @@ export function EnvelopesContent() {
                       </div>
                     ))}
                     {available && distribution.positive === 0 && (
-                      <p className={styles.heroCaption}>
-                        Aún no hay saldos positivos para representar.
-                      </p>
+                      <p className={styles.heroCaption}>Sin saldos positivos para repartir.</p>
                     )}
                     {available && distribution.total === null && (
                       <p className={styles.heroCaption}>
-                        Faltan saldos por confirmar. Los negativos conocidos siguen disponibles para
-                        revisión.
+                        Reparto no disponible. Hay saldos por confirmar.
                       </p>
                     )}
                   </div>
@@ -405,7 +404,7 @@ export function EnvelopesContent() {
                                   ? row.balance !== null && row.balance <= 0
                                     ? "Fuera del reparto de saldos positivos"
                                     : "Participación por confirmar"
-                                  : `${share.toLocaleString("es-CR")}% de los saldos positivos en ${row.currency}`}
+                                  : `${formatShare(share, distribution.bars.length > 1)} de los saldos positivos en ${row.currency}`}
                               </p>
                               {share !== null && (
                                 <div className={styles.bar} aria-hidden="true">

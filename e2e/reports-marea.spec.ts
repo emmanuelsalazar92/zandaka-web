@@ -36,7 +36,14 @@ async function fixture(page: Page, fail = false, metadataFail = false) {
     if (path === "/api/reports")
       return route.fulfill({
         json: [
-          snapshot,
+          {
+            ...snapshot,
+            captured_on: "2026-11-01",
+            rate_source: "stored",
+            exchange_rate_id: 17,
+            rate_effective_date: "2026-10-31",
+            ccss_revision: "2026-01-01 · 2026-01-02 12:00:00",
+          },
           {
             ...snapshot,
             id: 2,
@@ -105,6 +112,9 @@ test("version selection and comparison are read-only and preserve the stored val
   await page.goto("/reports")
   await expect(page.getByLabel("Versión a consultar")).toHaveValue("1")
   const actions = reportMenu(page)
+  await expect(actions).toHaveAccessibleName(
+    /Más acciones de reportes · noviembre.*2026, versión 2/i,
+  )
   await actions.focus()
   await page.keyboard.press("Enter")
   await page.getByRole("menuitem", { name: "Comparar versiones" }).focus()
@@ -128,6 +138,7 @@ test("version selection and comparison are read-only and preserve the stored val
   expect(await page.locator("body").getAttribute("data-report-script")).toBeNull()
   await menuAction(page, "Trazabilidad y notas")
   const details = page.getByRole("dialog", { name: "Trazabilidad y notas" })
+  await expect(details).toContainText("Sin registro")
   await expect(details).toContainText("Versión 1")
   await expect(details).toContainText("CRC 4 000,00")
   await expect(details).toContainText("#5")
@@ -402,3 +413,14 @@ for (const width of [390, 1440])
         if (scale === 100)
           await page.screenshot({ path: info.outputPath("reports-marea.png"), fullPage: true })
       })
+
+test("saved trace is visible in the selected version", async ({ page }) => {
+  await fixture(page)
+  await page.goto("/reports")
+  await menuAction(page, "Trazabilidad y notas")
+  const details = page.getByRole("dialog", { name: "Trazabilidad y notas" })
+  await expect(details).toContainText("Registro de Zandaka #17")
+  await expect(details).toContainText("2026-10-31")
+  await expect(details).toContainText("2026-11-01")
+  await expect(details).toContainText("#5 · 2026-01-01")
+})

@@ -20,7 +20,7 @@ No se introduce un botón de cierre contable directo. El backend cierra automát
 3. Introducir el saldo real manual o contar billetes y monedas en cuentas de efectivo. La comparación solicita el saldo del libro hasta el corte. Una respuesta fallida, incoherente o de otro contexto se muestra como no disponible, sin sustituirla por cero.
 4. Revisar saldo calculado, saldo real y diferencia antes de crear. La previsión explica si, de confirmarse esos importes, quedaría conciliada/cerrada o abierta. Solo la respuesta coherente del servidor confirma el resultado final; no se crea un ajuste automático.
 
-El saldo manual admite importes con signo y valida precisión y rango con los helpers monetarios existentes. No elimina letras, exponentes ni separadores de miles para fabricar otro número. El separador decimal puede ser punto o coma; no se interpretan separadores de miles.
+El saldo manual admite signo y un único separador decimal. En CRC y USD, `12,34` y `12.34` se comparan y envían como el mismo importe. ZA-163 valida la cantidad de decimales escritos antes de convertir el texto. Valores ambiguos como `1,000`, separadores mezclados o un separador final sin decimales bloquean la creación hasta corregirlos. Para mil, escribir `1000`.
 
 Las cantidades de efectivo son enteros seguros de cero o más. Una entrada como -2 o 1.5 se conserva y explica, en lugar de transformarse en 2 o 15. Cada campo tiene etiqueta, error asociado y subtotal. Los subtotales y la suma reutilizan la aritmética existente; los desbordamientos bloquean la comparación. Sin cantidades introducidas el total queda por confirmar. Como en el flujo anterior, el payload de denominaciones incluye cantidades positivas; para un efectivo contado de cero puede usarse el saldo manual de 0.
 

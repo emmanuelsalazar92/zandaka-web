@@ -4,6 +4,12 @@ El módulo aprobado se implementa en `/budgets` y `/budgets/plans/:uuid`. Compos
 
 ## Recorrido
 
+### Estado del borrador (ZA-164)
+
+«Nuevo» identifica un formulario intacto. Cualquier diferencia con el documento inicial o la última versión confirmada muestra «Cambios sin guardar». Durante el envío aparece «Guardando…». Un rechazo conserva la edición y muestra el error. Si se pierde la respuesta, «Guardado por confirmar» permite consultar el mismo identificador sin crear otro plan. «Borrador guardado» requiere una respuesta validada o una lectura del plan que confirme la revisión y el contenido pendientes. Al confirmar la primera escritura se abre la URL del plan y se libera el formulario nuevo. La copia de pestaña por sí sola nunca confirma el guardado.
+
+### Flujo
+
 1. **Crear presupuesto.** Elegir mes de uso y mes en que se recibió el ingreso. La entrada inicial es neto disponible; opcionalmente registrar salario bruto, CCSS/renta reales y dos quincenas. El comprobante debe cerrar en cero. No se aplican deducciones nuevamente al neto ni se calcula la renta con una cotización supuesta.
 2. **Tipo de cambio.** Introducir compra/venta del banco, fuente, fecha y margen. Se explica USD → CRC y CRC → USD, mostrando las tasas ajustadas y el redondeo dirigido. No usa automáticamente una tasa API.
 3. **Plan del mes.** Editar asignaciones de los grupos 50/30/20. Cada línea muestra reserva USD, importe de pago y sobre destino. El editor distingue fijo USD/CRC, porcentaje del neto y suscripción antes de impuesto; su desglose explica la conversión, el impuesto y los redondeos. Un porcentaje no se sube al dólar entero. Los grupos son referencias; no se obliga a gastarlos completos.
@@ -30,6 +36,8 @@ La identidad mantiene el contrato actual `userId=1`; el módulo no incorpora log
 Los orígenes y destinos provienen de las cuentas y sobres seleccionados en el plan. Se muestra un dato pendiente cuando falta una referencia o cuando el cálculo es inválido. Un recibo validado confirma cada asignación por ID de línea y de movimiento. La conversión bancaria, su tasa ejecutada y los pagos externos quedan por verificar. Visitar la guía no escribe datos ni modifica el flujo de verificación y asignación. Este cambio de presentación no requiere preparación de base de datos.
 
 ## Confirmar movimientos de inicio de mes
+
+ZA-170 · La asignación a sobres usa el recibo validado del plan. Cada línea enlaza su transferencia y la hora de confirmación corresponde a `postedAt` en Costa Rica, independiente de la fecha contable. El pago externo requiere un gasto vinculado al paso `payment:<lineId>` de la revisión vigente, con una línea de débito de la cuenta, sobre y moneda del destino. «Sin gasto vinculado» indica ausencia de evidencia en ese paso. Un vínculo anterior sigue consultable y queda por revisar. La coincidencia de importes por sí sola nunca verifica un pago.
 
 En **Revisar sobres**, elige **Vincular movimiento** para consultar la ficha por ID. Puedes buscar esos IDs en Movimientos. Para una conversión hecha en el banco, selecciona la salida en USD y la entrada en CRC. La revisión muestra cuentas, sobres, importes reales y diferencias frente a lo previsto. Al confirmar, la tasa ejecutada se calcula como CRC recibidos ÷ USD entregados. Para un pago externo, selecciona el gasto del sobre correspondiente.
 
@@ -66,6 +74,8 @@ En **Ingreso**, abre **Rastrear reserva de ingresos**. Vincula una o varias quin
 El listado en /budgets usa el mismo ancho, márgenes y superficie Marea de Conciliación. El panel reúne las acciones, el acceso histórico, los estados de carga y error, las filas y la paginación. La prueba visual compara ambas rutas en claro y oscuro a 390 y 1440 px.
 
 ## Precisión y accesibilidad
+
+ZA-169 · Cada grupo muestra el libre o el exceso en positivo. Si restar los importes visibles cambia el resultado, se muestra la operación previa al redondeo. Con más de seis decimales se indica el orden del cálculo para evitar truncar una igualdad. Con USD 100,25 netos, el 30 % es 30,075 y se presenta como 30,08. Asignar 30,20 deja un libre interno de −0,125 y un exceso visible de USD 0,13. Si una diferencia distinta de cero redondea a cero, se muestra «menos de USD 0,01». Esto solo afecta a la presentación.
 
 Los cálculos usan Decimal con 60 dígitos de precisión y cadenas de resultados. El formateo a dos decimales es el último paso de presentación. Los pagos a sobres se liquidan a centavos HALF_UP; el porcentaje conserva precisión intermedia y su explicación muestra el valor anterior. La reserva y el libre pueden tener más precisión que su etiqueta de pantalla. El [contrato API](https://github.com/emmanuelsalazar92/zandaka-api/blob/staging/docs/budget-plans.md) documenta las fórmulas y los límites.
 

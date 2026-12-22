@@ -65,19 +65,36 @@ export function reconciliationManualAmount(
   value: string,
   currency: string,
 ): { value: number | null; error: string | null } {
-  if (!value.trim()) return { value: null, error: "Introduce el saldo real para compararlo." }
-  if (!/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value.trim()))
+  const input = value.trim()
+  if (!input) return { value: null, error: "Introduce el saldo real para compararlo." }
+  if (/[.,].*[.,]|\d\s+\d/.test(input))
     return {
       value: null,
-      error: "Escribe un importe decimal sin separadores de miles, letras ni exponentes.",
+      error: "Quita los separadores de miles y usa una sola coma o punto decimal.",
+    }
+  if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(input))
+    return {
+      value: null,
+      error: "Escribe un número completo, con coma o punto si tiene decimales.",
     }
   try {
-    return { value: parseMoneyInput(value.trim().replace(",", "."), currency), error: null }
+    const digits = currencyDigits(currency)
+    const normalized = input.replace(",", ".")
+    // Check the original scale before decimal normalization turns e.g. 1,000 into 1.
+    const fraction = normalized.split(".")[1]
+    if (fraction && fraction.length > digits)
+      return {
+        value: null,
+        error:
+          digits === 0
+            ? `Para ${currency}, escribe un entero sin separadores.`
+            : `Para ${currency}, usa hasta ${digits} decimales y escribe los miles sin separadores.`,
+      }
+    return { value: parseMoneyInput(normalized, currency), error: null }
   } catch {
     return {
       value: null,
-      error:
-        "Escribe un importe válido para esta moneda, sin separadores de miles ni decimales adicionales.",
+      error: "El importe está fuera del rango admitido para esta moneda.",
     }
   }
 }

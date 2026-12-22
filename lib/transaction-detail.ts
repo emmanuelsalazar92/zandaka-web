@@ -33,10 +33,13 @@ const detailSchema = z.object({
       }),
     ])
     .optional(),
-  correction: z.object({
-    available: z.literal(false),
-    reason: z.literal("NO_AUDITED_CORRECTION_FLOW"),
-  }),
+  correction: z.discriminatedUnion("available", [
+    z.object({
+      available: z.literal(false),
+      reason: z.literal("NO_AUDITED_CORRECTION_FLOW"),
+    }),
+    z.object({ available: z.literal(true), revision: z.number().int().nonnegative().safe() }),
+  ]),
   lines: z.array(
     z.object({
       id,

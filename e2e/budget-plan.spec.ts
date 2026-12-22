@@ -22,6 +22,7 @@ test.beforeEach(async ({ page }) => {
 type Mode =
   | "success"
   | "new"
+  | "lost-first-save"
   | "lost-save"
   | "lost-fund"
   | "malformed-fund"
@@ -106,6 +107,7 @@ async function fixture(
   options = planOptions,
 ) {
   await installSyntheticAPI(page)
+  const creating = mode === "new" || mode === "lost-first-save"
   let current = initial,
     saveCount = 0,
     fundCount = 0,
@@ -152,10 +154,12 @@ async function fixture(
       })
     if (req.method() === "GET") {
       if (path === "/options") return route.fulfill({ json: options })
-      if (path === "")
+      if (path === "") {
+        const items = creating && !saveCount ? [] : [current]
         return route.fulfill({
-          json: { items: [current], page: 1, pageSize: 20, total: 1, totalPages: 1 },
+          json: { items, page: 1, pageSize: 20, total: items.length, totalPages: 1 },
         })
+      }
       if (path.endsWith("/funding-preview")) return route.fulfill({ json: preview() })
       if (path.endsWith("/previous-assignments"))
         return route.fulfill({
@@ -170,7 +174,7 @@ async function fixture(
             },
           },
         })
-      if (path === `/${current.id}` && !(mode === "new" && saveCount === 0))
+      if (path === `/${current.id}` && !(creating && saveCount === 0))
         return route.fulfill({ json: current })
       return route.fulfill({ status: 404, json: { error: { code: "NOT_FOUND" } } })
     }
@@ -178,7 +182,7 @@ async function fixture(
     bodies.push(body)
     if (req.method() === "PUT") {
       saveCount++
-      if (mode === "new" && saveCount === 1 && body.expectedRevision === 0) {
+      if (creating && saveCount === 1 && body.expectedRevision === 0) {
         current = {
           ...current,
           id: path.slice(1),
@@ -186,6 +190,7 @@ async function fixture(
           revision: 1,
           calculation: calculateBudgetPlan(body.document),
         }
+        if (mode === "lost-first-save") return route.abort("failed")
         return route.fulfill({ json: current })
       }
       if (body.expectedRevision !== current.revision)
@@ -430,6 +435,68 @@ test("net income stays independent from deductions and assignment edits persist 
   expect(state.saved.document.income.net).toBe("3000")
   expect(state.posted).toBe(0)
 })
+test("group 30 explains the half-cent excess next to the rounded totals", async ({ page }) => {
+  const plan = exampleSavedPlan()
+  plan.document.incomeMode = "net"
+  plan.document.income.net = "100.25"
+  plan.document.lines = [{ ...plan.document.lines[3], group: 30, amount: "30.20" }]
+  plan.calculation = calculateBudgetPlan(plan.document)
+  await fixture(page, "success", plan)
+  await open(page)
+  const group = page.getByRole("region", { name: "Grupo 30" })
+  for (const text of [
+    "Referencia 30 % · USD 30,08",
+    "Asignado USD 30,20",
+    "Exceso USD 0,13",
+    "30,20 − 30,075 = 0,125",
+  ]) {
+    await expect(group.getByText(text)).toBeVisible()
+  }
+})
+
+test("leaving an empty budget creates no draft", async ({ page }) => {
+  const state = await fixture(page, "new")
+  await page.goto("/budgets/plans/new")
+  await expect(page.getByText("Nuevo", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Guardar borrador" })).toBeDisabled()
+  await page.locator('main a[href="/budgets"]').first().click()
+  await expect(page.getByRole("heading", { name: "Tu próximo mes empieza aquí" })).toBeVisible()
+  expect(state.saves).toBe(0)
+})
+
+test("a rejected edit remains unsaved and editable", async ({ page }) => {
+  await fixture(page)
+  await open(page)
+  await page.route("**/api/budget-plans/**", (route) =>
+    route.request().method() === "PUT"
+      ? route.fulfill({ status: 409, json: { error: { code: "CONFLICT" } } })
+      : route.fallback(),
+  )
+  await page.getByRole("tab", { name: "Tipo de cambio", exact: true }).click()
+  await page.getByLabel("Margen de planificación · %", { exact: true }).fill("3")
+  const save = page.getByRole("button", { name: "Guardar borrador" })
+  await save.click()
+  await expect(page.getByText("No se completó la operación", { exact: true })).toBeVisible()
+  await expect(page.getByText("Cambios sin guardar", { exact: true })).toBeVisible()
+  await expect(save).toBeEnabled()
+})
+
+test("lost first save resolves to the same draft and frees the new form", async ({ page }) => {
+  const state = await fixture(page, "lost-first-save")
+  await page.goto("/budgets/plans/new")
+  await page.getByRole("tab", { name: "Tipo de cambio", exact: true }).click()
+  await page.getByLabel("Margen de planificación · %", { exact: true }).fill("3")
+  await expect(page.getByText("Cambios sin guardar", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Guardar borrador" }).click()
+  await expect(page.getByText("Guardado por confirmar", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Consultar resultado" }).click()
+  await expect(page).toHaveURL(new RegExp(`/budgets/plans/${state.saved.id}$`))
+  await expect(page.getByText("Borrador guardado", { exact: true })).toBeVisible()
+  await page.goto("/budgets/plans/new")
+  await expect(page.getByText("Nuevo", { exact: true })).toBeVisible()
+  expect(state.saves).toBe(1)
+})
+
 test("a new budget starts with already-net income and creates one stable draft", async ({
   page,
 }) => {
@@ -438,9 +505,27 @@ test("a new budget starts with already-net income and creates one stable draft",
   await expect(page.getByLabel("Ingreso neto disponible · USD", { exact: true })).toBeVisible()
   await page.getByLabel("Ingreso neto disponible · USD", { exact: true }).fill("3000")
   await page.getByLabel("Mes en que recibiste el ingreso", { exact: true }).fill("2026-05")
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route("**/api/budget-plans/**", async (route) => {
+    if (route.request().method() === "PUT") await gate
+    await route.fallback()
+  })
   await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
+  try {
+    await expect(page.getByText("Guardando…", { exact: true })).toBeVisible()
+    await expect(page.getByText("Borrador guardado", { exact: true })).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect.poll(() => state.saves).toBe(1)
   await expect(page).toHaveURL(new RegExp(`/budgets/plans/${state.saved.id}$`))
+  await page.reload()
   await expect(page.getByText("Borrador guardado", { exact: true })).toBeVisible()
+  await page.goto("/budgets")
+  await expect(page.locator(`a[href="/budgets/plans/${state.saved.id}"]`)).toHaveCount(1)
   expect(state.saves).toBe(1)
   expect(state.saved.document.incomeMode).toBe("net")
   expect(state.posted).toBe(0)
@@ -490,6 +575,7 @@ test("a lost save is recovered by querying the same plan rather than creating an
   await page.getByLabel("Margen de planificación · %", { exact: true }).fill("3")
   await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
   await expect(page.getByText("Resultado por confirmar", { exact: true })).toBeVisible()
+  await expect(page.getByText("Guardado por confirmar", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Consultar resultado", exact: true }).click()
   await expect(page.getByText("Borrador guardado", { exact: true })).toBeVisible()
   expect(state.saves).toBe(1)
@@ -1026,6 +1112,99 @@ test("income reserve links a USD credit and transfer without posting movements",
   expect(state.bodies).toHaveLength(0)
 })
 
+test("an envelope transfer and an external payment have independent evidence after reload", async ({
+  page,
+}) => {
+  const plan = exampleSavedPlan()
+  const line = { ...plan.document.lines[3], name: "Curso", amount: "30.20" }
+  plan.document.lines = [line]
+  plan.calculation = calculateBudgetPlan(plan.document)
+  plan.status = "funded"
+  plan.receipt = {
+    requestId: crypto.randomUUID(),
+    revision: plan.revision,
+    date: "2026-11-01",
+    postedAt: "2026-11-04T02:15:00Z",
+    transactions: [
+      {
+        lineId: line.id,
+        transactionId: 301,
+        amount: "30.20",
+        currency: "USD",
+        sourceEnvelopeId: 11,
+        targetEnvelopeId: 12,
+        accountId: 1,
+      },
+    ],
+  }
+  plan.revision++
+  const state = await fixture(page, "success", plan)
+  const data: MonthStart = {
+    planId,
+    revision: plan.revision,
+    detachedCount: 0,
+    steps: [
+      {
+        key: "payment:" + line.id,
+        kind: "payment",
+        label: line.name,
+        planned: "30.20",
+        currency: "USD",
+        fromAccountId: 1,
+        fromEnvelopeId: 12,
+        toAccountId: null,
+        toEnvelopeId: null,
+        evidence: null,
+      },
+    ],
+  }
+  await page.route(/\/api\/budget-plans\/[^/]+\/month-start\?/, (route) =>
+    route.fulfill({ json: data }),
+  )
+  const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
+  const review = async () => {
+    await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
+    await expect(guide.getByText(/Confirmada el 3 nov.*2026.*8:15/)).toBeVisible()
+    await expect(guide.getByRole("link", { name: "Transferencia #301" })).toHaveAttribute(
+      "href",
+      "/transactions?movementId=301",
+    )
+    await expect(guide.getByText("Pago externo · Curso")).toBeVisible()
+  }
+  await open(page)
+  await review()
+  await expect(guide.getByText("Sin gasto vinculado")).toBeVisible()
+  await expect(guide.getByText("Pago verificado")).toHaveCount(0)
+  data.steps[0].evidence = {
+    current: true,
+    rate: null,
+    movements: [
+      {
+        id: 302,
+        date: "2026-11-05",
+        accountId: 1,
+        accountName: "Reserva USD",
+        envelopeId: 12,
+        amount: "30.20",
+        currency: "USD",
+      },
+    ],
+  }
+  await page.reload()
+  await review()
+  await expect(guide.getByText("Pago verificado")).toBeVisible()
+  await expect(guide.getByRole("link", { name: "Movimiento #302" })).toHaveAttribute(
+    "href",
+    "/transactions?movementId=302",
+  )
+  data.steps[0].evidence.current = false
+  await page.reload()
+  await review()
+  await expect(guide.getByText("Vínculo por revisar")).toBeVisible()
+  await expect(guide.getByText("Pago verificado")).toHaveCount(0)
+  expect(state.posted).toBe(0)
+})
+
 test("applying is explicit, single-shot and leaves a persistent receipt", async ({ page }) => {
   const state = await fixture(page)
   await open(page)
@@ -1040,7 +1219,7 @@ test("applying is explicit, single-shot and leaves a persistent receipt", async 
   await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
   await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()
   const guide = page.getByRole("region", { name: "Inicio de mes", exact: true })
-  await expect(guide.getByText("Confirmado · Movimiento 100", { exact: true })).toBeVisible()
+  await expect(guide.getByRole("link", { name: "Transferencia #100", exact: true })).toBeVisible()
   await expect(guide.getByText("Por verificar", { exact: true })).toHaveCount(2)
   await expect(page.getByRole("button", { name: "Asignar a sobres", exact: true })).toHaveCount(0)
 })
@@ -1207,7 +1386,7 @@ for (const mode of ["lost-fund", "malformed-fund"] as const)
       page.getByRole("button", { name: "Consultar resultado", exact: true }),
     ).toBeVisible()
     expect(state.posted).toBe(1)
-    await expect(page.getByText(/Confirmado · Movimiento/)).toHaveCount(0)
+    await expect(page.getByRole("link", { name: /Transferencia #/ })).toHaveCount(0)
     await page.getByRole("button", { name: "Consultar resultado", exact: true }).click()
     await page.getByRole("tab", { name: "Revisar sobres", exact: true }).click()
     await expect(page.getByText("Presupuesto asignado", { exact: true })).toBeVisible()

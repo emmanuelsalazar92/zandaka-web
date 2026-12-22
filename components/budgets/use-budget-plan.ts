@@ -90,26 +90,29 @@ export function useBudgetPlan(planId: string) {
     },
     [key],
   )
-  const dirty =
-    !!document &&
-    (saved
-      ? !equivalent(document, saved.document)
-      : document.lines.length > 0 ||
-        !!document.incomeMonth ||
-        Object.values(document.income).some(Boolean) ||
-        !!document.exchange.source ||
-        !!document.exchange.buy ||
-        !!document.exchange.sell)
+  const [initialDocument] = React.useState(newPlanDocument)
+  const dirty = !!document && !equivalent(document, saved?.document ?? initialDocument)
   const usage = useUsageTask("budget_save", dirty)
-  const accept = React.useCallback((result: SavedBudgetPlan) => {
-    if (!mounted.current) return
-    setSaved(result)
-    setDocument(result.document)
-    setId(result.id)
-    setPending(null)
-    setRecovery(null)
-    setError(null)
-  }, [])
+  const accept = React.useCallback(
+    (result: SavedBudgetPlan) => {
+      if (!mounted.current) return
+      setSaved(result)
+      setDocument(result.document)
+      setId(result.id)
+      setPending(null)
+      setRecovery(null)
+      setError(null)
+      if (planId === "new") {
+        try {
+          sessionStorage.removeItem(key)
+        } catch {
+          setStorageError(true)
+        }
+        router.replace(`/budgets/plans/${result.id}`)
+      }
+    },
+    [key, planId, router],
+  )
   const load = React.useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true)
@@ -174,7 +177,7 @@ export function useBudgetPlan(planId: string) {
           setDocument(cached.document)
           setPending(null)
         } else {
-          setDocument(result?.document ?? newPlanDocument())
+          setDocument(result?.document ?? initialDocument)
           setPending(null)
           if (cached && !equivalent(cached.document, result?.document)) setRecovery(cached.document)
         }
@@ -189,7 +192,7 @@ export function useBudgetPlan(planId: string) {
         if (!signal?.aborted && mounted.current) setLoading(false)
       }
     },
-    [accept, key, planId],
+    [accept, initialDocument, key, planId],
   )
   React.useEffect(() => {
     mounted.current = true
@@ -238,10 +241,6 @@ export function useBudgetPlan(planId: string) {
       cache({ id, baseRevision: result.revision, document: result.document, pending: null })
       if (intent.kind === "save") usage.finish("completed")
       accept(result)
-      if (planId === "new" && mounted.current) {
-        sessionStorage.removeItem(key)
-        router.replace(`/budgets/plans/${id}`)
-      }
     } catch (cause) {
       const uncertain = !(cause instanceof PlanApiError) || cause.uncertain
       if (intent.kind === "save") {

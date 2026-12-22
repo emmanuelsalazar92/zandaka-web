@@ -65,7 +65,7 @@ function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="border-b border-sidebar-border">
+      <SidebarHeader className="border-b border-sidebar-border max-md:pr-14">
         <div className="flex h-12 items-center gap-2 px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center">
             <Image
@@ -76,14 +76,16 @@ function AppSidebar() {
               className="h-8 w-8 object-contain"
             />
           </div>
-          <div className="group-data-[collapsible=icon]:hidden">
+          <div className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
             <span
               aria-hidden="true"
               className="text-xl font-semibold tracking-[-0.035em] text-foreground"
             >
               Zandaka
             </span>
-            <p className="text-xs text-muted-foreground">Tu dinero, con claridad.</p>
+            <p className="hidden text-xs text-muted-foreground md:block">
+              Tu dinero, con claridad.
+            </p>
           </div>
         </div>
       </SidebarHeader>

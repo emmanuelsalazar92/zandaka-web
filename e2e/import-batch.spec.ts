@@ -255,3 +255,51 @@ for (const outcome of ["confirmed", "uncertain", "duplicates"] as const)
       page.getByRole("heading", { name: "Importar movimientos", exact: true }),
     ).toBeVisible()
   })
+
+for (const viewport of [
+  { width: 1024, height: 576 },
+  { width: 390, height: 600 },
+]) {
+  test(
+    "invalid Grupo Mutual input and recovery at " + viewport.width,
+    async ({ page, baseURL }) => {
+      await page.setViewportSize(viewport)
+      await installSyntheticAPI(page, "current", { origin: baseURL })
+      const writes: string[] = []
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().includes("/api/transactions"))
+          writes.push(request.url())
+      })
+      await page.goto("/transactions/import")
+      const input = page.getByLabel("Pegar movimientos", { exact: true })
+      const processButton = page.getByRole("button", { name: "Procesar movimientos" })
+      const review = page.getByText("Revisión de movimientos", { exact: true })
+      await input.fill("prueba no valida")
+      await processButton.click()
+      const alert = page.getByRole("alert").filter({ hasText: "No pudimos reconocer movimientos" })
+      await expect(alert).toBeInViewport({ ratio: 1 })
+      await expect(input).toHaveValue("prueba no valida")
+      await expect(review).toHaveCount(0)
+      await expect(page.getByText(/Errores: 0/)).toHaveCount(0)
+      await expect(page.getByRole("button", { name: /Revisar importación/ })).toHaveCount(0)
+      await input.fill("01/11/2026\n12:00:00\nGASTO NORMAL\n₡25.00\n₡9,975.00")
+      await expect(alert).toHaveCount(0)
+      await processButton.click()
+      await expect(review).toBeVisible()
+      await expect(page.getByText("GASTO NORMAL", { exact: true })).toBeVisible()
+      await input.fill("prueba no valida")
+      await processButton.click()
+      await expect(alert).toBeInViewport({ ratio: 1 })
+      await expect(review).toHaveCount(0)
+      await page.getByRole("combobox").first().click()
+      await page.getByRole("option", { name: "BAC Credomatic" }).click()
+      await expect(input).toHaveValue("prueba no valida")
+      await input.fill("02/03/2026\t30100000\tCOMERCIAL LA GUARIA\t2,300.00\t0.00\t114,501.92")
+      await processButton.click()
+      await expect(review).toBeVisible()
+      await expect(page.getByRole("table").getByText(/COMERCIAL LA GUARIA/)).toBeVisible()
+      await expect(page.getByText("Errores: 0")).toBeVisible()
+      expect(writes).toEqual([])
+    },
+  )
+}

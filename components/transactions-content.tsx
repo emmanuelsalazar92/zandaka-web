@@ -1,6 +1,6 @@
 "use client"
 
-import { Plus, Trash2, AlertCircle, Search, Filter, X, Upload } from "lucide-react"
+import { Plus, Trash2, AlertCircle, Search, Filter, Upload } from "lucide-react"
 import Link from "next/link"
 import * as React from "react"
 
@@ -20,7 +20,6 @@ import { AccessibleField, AccessibleFieldError } from "@/components/ui/accessibl
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 import {
   Dialog,
@@ -94,6 +93,7 @@ export function TransactionsContent({
     description: string
   } | null>(null)
   const [createError, setCreateError] = React.useState<string | null>(null)
+  const filterTrigger = React.useRef<HTMLButtonElement>(null)
   const [isFiltersOpen, setIsFiltersOpen] = React.useState(false)
   const [transactionsReloadToken, setTransactionsReloadToken] = React.useState(0)
   const [accounts, setAccounts] = React.useState<
@@ -359,11 +359,14 @@ export function TransactionsContent({
         ?.focus()
       return
     }
+    filterTrigger.current?.focus()
+    setIsFiltersOpen(false)
     setFilters({ ...draftFilters })
     setCurrentPage(1)
   }
 
   const clearFilters = () => {
+    setIsFiltersOpen(false)
     setFilterError(null)
     setDraftFilters(defaultFilters)
     setFilters(defaultFilters)
@@ -538,7 +541,6 @@ export function TransactionsContent({
     <div className="marea-surface min-w-0 space-y-6 rounded-2xl bg-background p-3 sm:p-5 [overflow-wrap:anywhere]">
       <PageHeader
         title={<>Movimientos</>}
-        description={<>Cada ingreso, gasto y traslado, en un solo lugar.</>}
         actionsLabel="Acciones de movimientos"
         data-testid="transactions-header"
       >
@@ -550,11 +552,12 @@ export function TransactionsContent({
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:justify-end">
           <Button
             variant="outline"
+            ref={filterTrigger}
             aria-label="Filtros"
             aria-expanded={isFiltersOpen}
             aria-controls="history-filters"
             onClick={() => setIsFiltersOpen(!isFiltersOpen)}
-            className="relative h-auto min-h-11 max-w-full whitespace-normal py-2"
+            className="relative scroll-mt-24 h-auto min-h-11 max-w-full whitespace-normal py-2"
           >
             <Filter className="mr-2 h-4 w-4" />
             Filtros
@@ -918,308 +921,267 @@ export function TransactionsContent({
       {/* Filters Panel */}
       <Collapsible open={isFiltersOpen} onOpenChange={setIsFiltersOpen}>
         <CollapsibleContent id="history-filters">
-          <Card className="mb-4">
-            <CardHeader className="pb-3">
-              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-base">Filtros</CardTitle>
-                {activeFilterCount > 0 && (
-                  <Button variant="ghost" size="sm" onClick={clearFilters} className="h-8 text-xs">
-                    <X className="mr-1 h-3 w-3" />
-                    Quitar todos
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className={cn("@container", historyStyles.filters)}>
-              <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  applyFilters()
+          <form
+            className={cn(
+              "@container space-y-3 rounded-xl border bg-card p-3",
+              historyStyles.filters,
+            )}
+            aria-label="Filtros de movimientos"
+            onSubmit={(event) => {
+              event.preventDefault()
+              applyFilters()
+            }}
+          >
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" autoFocus className="scroll-mt-24">
+                Aplicar
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  clearFilters()
+                  filterTrigger.current?.focus()
                 }}
               >
-                <p className="text-sm text-muted-foreground">
-                  {Object.keys(defaultFilters).some(
-                    (key) =>
-                      draftFilters[key as keyof HistoryFilters] !==
-                      filters[key as keyof HistoryFilters],
-                  )
-                    ? "Cambios sin aplicar. El historial conserva los filtros anteriores hasta pulsar Buscar."
-                    : "Elige los filtros y pulsa Buscar para aplicarlos."}
-                </p>
-                {/* Row 1: Date Range and Keyword */}
-                <div className="grid grid-cols-1 @min-[44rem]:grid-cols-2 gap-4">
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-date-from" className="text-xs text-muted-foreground">
-                      Desde
-                    </Label>
-                    <Input
-                      type="date"
-                      value={draftFilters.dateFrom}
-                      id="filter-date-from"
-                      aria-invalid={filterError?.field === "dateFrom" || undefined}
-                      aria-describedby={
-                        filterError?.field === "dateFrom" ? "history-filter-error" : undefined
-                      }
-                      onChange={(e) =>
-                        setDraftFilters({ ...draftFilters, dateFrom: e.target.value })
-                      }
-                      className="h-9"
-                    />
-                  </AccessibleField>
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-date-to" className="text-xs text-muted-foreground">
-                      Hasta
-                    </Label>
-                    <Input
-                      type="date"
-                      value={draftFilters.dateTo}
-                      id="filter-date-to"
-                      onChange={(e) => setDraftFilters({ ...draftFilters, dateTo: e.target.value })}
-                      className="h-9"
-                    />
-                  </AccessibleField>
-                  <AccessibleField className="space-y-1.5 @min-[44rem]:col-span-2">
-                    <Label htmlFor="filter-keyword" className="text-xs text-muted-foreground">
-                      Descripción
-                    </Label>
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        placeholder="Buscar por descripción…"
-                        value={draftFilters.keyword}
-                        id="filter-keyword"
-                        onChange={(e) =>
-                          setDraftFilters({ ...draftFilters, keyword: e.target.value })
-                        }
-                        className="h-9 pl-8"
-                      />
-                    </div>
-                  </AccessibleField>
+                Limpiar
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3 gap-3">
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-date-from" className="text-xs text-muted-foreground">
+                  Desde
+                </Label>
+                <Input
+                  type="date"
+                  value={draftFilters.dateFrom}
+                  id="filter-date-from"
+                  aria-invalid={filterError?.field === "dateFrom" || undefined}
+                  aria-describedby={
+                    filterError?.field === "dateFrom" ? "history-filter-error" : undefined
+                  }
+                  onChange={(e) => setDraftFilters({ ...draftFilters, dateFrom: e.target.value })}
+                  className="h-9 scroll-mt-24"
+                />
+              </AccessibleField>
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-date-to" className="text-xs text-muted-foreground">
+                  Hasta
+                </Label>
+                <Input
+                  type="date"
+                  value={draftFilters.dateTo}
+                  id="filter-date-to"
+                  onChange={(e) => setDraftFilters({ ...draftFilters, dateTo: e.target.value })}
+                  className="h-9"
+                />
+              </AccessibleField>
+              <AccessibleField className="space-y-1.5 @min-[24rem]:col-span-2 @min-[40rem]:col-span-1">
+                <Label htmlFor="filter-keyword" className="text-xs text-muted-foreground">
+                  Descripción
+                </Label>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Buscar por descripción…"
+                    value={draftFilters.keyword}
+                    id="filter-keyword"
+                    onChange={(e) => setDraftFilters({ ...draftFilters, keyword: e.target.value })}
+                    className="h-9 pl-8"
+                  />
                 </div>
+              </AccessibleField>
+            </div>
 
-                {/* Row 2: Type, Account, Envelope */}
-                <div className="grid grid-cols-1 @min-[44rem]:grid-cols-2 gap-4">
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-type" className="text-xs text-muted-foreground">
-                      Tipo
-                    </Label>
-                    <Select
-                      value={draftFilters.type}
-                      onValueChange={(value) => setDraftFilters({ ...draftFilters, type: value })}
-                    >
-                      <SelectTrigger id="filter-type" aria-label="Tipo" className="h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ALL">Todos los tipos</SelectItem>
-                        <SelectItem value="INCOME">Ingreso</SelectItem>
-                        <SelectItem value="EXPENSE">Gasto</SelectItem>
-                        <SelectItem value="TRANSFER">Transferencia</SelectItem>
-                        <SelectItem value="ADJUSTMENT">Ajuste</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </AccessibleField>
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-account" className="text-xs text-muted-foreground">
-                      Cuenta
-                    </Label>
-                    <Select
-                      value={draftFilters.accountId}
-                      onValueChange={(value) =>
-                        setDraftFilters({
-                          ...draftFilters,
-                          accountId: value,
-                          envelopeId: "ALL",
-                          accountEnvelopeId: "",
-                        })
+            {/* Row 2: Type, Account, Envelope */}
+            <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3 gap-3">
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-type" className="text-xs text-muted-foreground">
+                  Tipo
+                </Label>
+                <Select
+                  value={draftFilters.type}
+                  onValueChange={(value) => setDraftFilters({ ...draftFilters, type: value })}
+                >
+                  <SelectTrigger id="filter-type" aria-label="Tipo" className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Todos los tipos</SelectItem>
+                    <SelectItem value="INCOME">Ingreso</SelectItem>
+                    <SelectItem value="EXPENSE">Gasto</SelectItem>
+                    <SelectItem value="TRANSFER">Transferencia</SelectItem>
+                    <SelectItem value="ADJUSTMENT">Ajuste</SelectItem>
+                  </SelectContent>
+                </Select>
+              </AccessibleField>
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-account" className="text-xs text-muted-foreground">
+                  Cuenta
+                </Label>
+                <Select
+                  value={draftFilters.accountId}
+                  onValueChange={(value) =>
+                    setDraftFilters({
+                      ...draftFilters,
+                      accountId: value,
+                      envelopeId: "ALL",
+                      accountEnvelopeId: "",
+                    })
+                  }
+                  disabled={accountsLoading || activeAccounts.length === 0}
+                >
+                  <SelectTrigger id="filter-account" aria-label="Cuenta" className="h-9">
+                    <SelectValue
+                      placeholder={
+                        accountsLoading
+                          ? "Cargando cuentas…"
+                          : activeAccounts.length === 0
+                            ? "No hay cuentas activas"
+                            : "Elige una cuenta"
                       }
-                      disabled={accountsLoading || activeAccounts.length === 0}
-                    >
-                      <SelectTrigger id="filter-account" aria-label="Cuenta" className="h-9">
-                        <SelectValue
-                          placeholder={
-                            accountsLoading
-                              ? "Cargando cuentas…"
-                              : activeAccounts.length === 0
-                                ? "No hay cuentas activas"
-                                : "Elige una cuenta"
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ALL">Todas las cuentas</SelectItem>
-                        {activeAccounts.map((acc) => (
-                          <SelectItem key={acc.id} value={acc.id.toString()}>
-                            {acc.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {accountsError && (
-                      <>
-                        <AccessibleFieldError className="text-xs text-error mt-1">
-                          {accountsError}
-                        </AccessibleFieldError>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={accountsLoading}
-                          onClick={() => setAccountsReload((value) => value + 1)}
-                        >
-                          Volver a cargar cuentas
-                        </Button>
-                      </>
-                    )}
-                  </AccessibleField>
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-envelope" className="text-xs text-muted-foreground">
-                      Sobre
-                    </Label>
-                    <Select
-                      value={
-                        draftFilters.accountEnvelopeId
-                          ? "tracked-envelope"
-                          : draftFilters.envelopeId
-                      }
-                      onValueChange={(value) =>
-                        value !== "tracked-envelope" &&
-                        setDraftFilters({
-                          ...draftFilters,
-                          envelopeId: value,
-                          accountEnvelopeId: "",
-                        })
-                      }
-                      disabled={
-                        draftFilters.accountId === "ALL" ||
-                        draftFilters.accountId === "" ||
-                        envelopesLoading[draftFilters.accountId]
-                      }
-                    >
-                      <SelectTrigger id="filter-envelope" aria-label="Sobre" className="h-9">
-                        <SelectValue
-                          placeholder={
-                            draftFilters.accountId === "ALL" || draftFilters.accountId === ""
-                              ? "Elige primero una cuenta"
-                              : envelopesLoading[draftFilters.accountId]
-                                ? "Cargando sobres…"
-                                : "Elige un sobre"
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ALL">Todos los sobres</SelectItem>
-                        {draftFilters.accountEnvelopeId && (
-                          <SelectItem value="tracked-envelope">
-                            Sobre de seguimiento #{draftFilters.accountEnvelopeId}
-                          </SelectItem>
-                        )}
-                        {(envelopesByAccount[draftFilters.accountId] || []).map((env) => (
-                          <SelectItem key={env.categoryId} value={env.categoryId.toString()}>
-                            {env.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {draftFilters.accountId !== "ALL" && envelopesError[draftFilters.accountId] && (
-                      <>
-                        <AccessibleFieldError className="text-xs text-error mt-1">
-                          {envelopesError[draftFilters.accountId]}
-                        </AccessibleFieldError>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={envelopesLoading[draftFilters.accountId]}
-                          onClick={() => void fetchEnvelopes(draftFilters.accountId, true)}
-                        >
-                          Volver a cargar sobres
-                        </Button>
-                      </>
-                    )}
-                  </AccessibleField>
-                </div>
-
-                {/* Row 3: Amount Range */}
-                <div className="grid grid-cols-1 @min-[44rem]:grid-cols-2 gap-4">
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-amount-min" className="text-xs text-muted-foreground">
-                      Importe mínimo
-                    </Label>
-                    <Input
-                      type="number"
-                      placeholder="0"
-                      step="any"
-                      value={draftFilters.amountMin}
-                      id="filter-amount-min"
-                      aria-invalid={filterError?.field === "amountMin" || undefined}
-                      aria-describedby={
-                        filterError?.field === "amountMin" ? "history-filter-error" : undefined
-                      }
-                      onChange={(e) =>
-                        setDraftFilters({ ...draftFilters, amountMin: e.target.value })
-                      }
-                      className="h-9"
                     />
-                  </AccessibleField>
-                  <AccessibleField className="space-y-1.5">
-                    <Label htmlFor="filter-amount-max" className="text-xs text-muted-foreground">
-                      Importe máximo
-                    </Label>
-                    <Input
-                      type="number"
-                      placeholder="999999"
-                      step="any"
-                      value={draftFilters.amountMax}
-                      id="filter-amount-max"
-                      onChange={(e) =>
-                        setDraftFilters({ ...draftFilters, amountMax: e.target.value })
-                      }
-                      className="h-9"
-                    />
-                  </AccessibleField>
-                  <div className="flex items-end @min-[44rem]:col-span-2">
-                    <Button type="submit">
-                      <Search className="mr-2 h-4 w-4" />
-                      Buscar
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Todas las cuentas</SelectItem>
+                    {activeAccounts.map((acc) => (
+                      <SelectItem key={acc.id} value={acc.id.toString()}>
+                        {acc.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {accountsError && (
+                  <>
+                    <AccessibleFieldError className="text-xs text-error mt-1">
+                      {accountsError}
+                    </AccessibleFieldError>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={accountsLoading}
+                      onClick={() => setAccountsReload((value) => value + 1)}
+                    >
+                      Volver a cargar cuentas
                     </Button>
-                  </div>
-                </div>
-                {filterError && (
-                  <Feedback id="history-filter-error" tone="error" title="Revisa los filtros">
-                    {filterError.message}
-                  </Feedback>
+                  </>
                 )}
-                <p className="text-xs text-muted-foreground">
-                  Los importes filtran el total neto con signo: los gastos son negativos y los
-                  traslados suelen sumar cero. No se convierten monedas.
-                </p>
-              </form>
-            </CardContent>
-          </Card>
+              </AccessibleField>
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-envelope" className="text-xs text-muted-foreground">
+                  Sobre
+                </Label>
+                <Select
+                  value={
+                    draftFilters.accountEnvelopeId
+                      ? "tracked-envelope"
+                      : draftFilters.accountId === "ALL"
+                        ? ""
+                        : draftFilters.envelopeId
+                  }
+                  onValueChange={(value) =>
+                    value !== "tracked-envelope" &&
+                    setDraftFilters({
+                      ...draftFilters,
+                      envelopeId: value,
+                      accountEnvelopeId: "",
+                    })
+                  }
+                  disabled={
+                    draftFilters.accountId === "ALL" ||
+                    draftFilters.accountId === "" ||
+                    envelopesLoading[draftFilters.accountId]
+                  }
+                >
+                  <SelectTrigger id="filter-envelope" aria-label="Sobre" className="h-9">
+                    <SelectValue
+                      placeholder={
+                        draftFilters.accountId === "ALL" || draftFilters.accountId === ""
+                          ? "Elige primero una cuenta"
+                          : envelopesLoading[draftFilters.accountId]
+                            ? "Cargando sobres…"
+                            : "Elige un sobre"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Todos los sobres</SelectItem>
+                    {draftFilters.accountEnvelopeId && (
+                      <SelectItem value="tracked-envelope">
+                        Sobre de seguimiento #{draftFilters.accountEnvelopeId}
+                      </SelectItem>
+                    )}
+                    {(envelopesByAccount[draftFilters.accountId] || []).map((env) => (
+                      <SelectItem key={env.categoryId} value={env.categoryId.toString()}>
+                        {env.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {draftFilters.accountId !== "ALL" && envelopesError[draftFilters.accountId] && (
+                  <>
+                    <AccessibleFieldError className="text-xs text-error mt-1">
+                      {envelopesError[draftFilters.accountId]}
+                    </AccessibleFieldError>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={envelopesLoading[draftFilters.accountId]}
+                      onClick={() => void fetchEnvelopes(draftFilters.accountId, true)}
+                    >
+                      Volver a cargar sobres
+                    </Button>
+                  </>
+                )}
+              </AccessibleField>
+            </div>
+
+            {/* Row 3: Amount Range */}
+            <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3 gap-3">
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-amount-min" className="text-xs text-muted-foreground">
+                  Importe mínimo
+                </Label>
+                <Input
+                  type="number"
+                  placeholder="Sin mínimo"
+                  step="any"
+                  value={draftFilters.amountMin}
+                  id="filter-amount-min"
+                  aria-invalid={filterError?.field === "amountMin" || undefined}
+                  aria-describedby={
+                    filterError?.field === "amountMin" ? "history-filter-error" : undefined
+                  }
+                  onChange={(e) => setDraftFilters({ ...draftFilters, amountMin: e.target.value })}
+                  className="h-9 scroll-mt-24"
+                />
+              </AccessibleField>
+              <AccessibleField className="space-y-1.5">
+                <Label htmlFor="filter-amount-max" className="text-xs text-muted-foreground">
+                  Importe máximo
+                </Label>
+                <Input
+                  type="number"
+                  placeholder="Sin máximo"
+                  step="any"
+                  value={draftFilters.amountMax}
+                  id="filter-amount-max"
+                  onChange={(e) => setDraftFilters({ ...draftFilters, amountMax: e.target.value })}
+                  className="h-9"
+                />
+              </AccessibleField>
+            </div>
+            {filterError && (
+              <Feedback id="history-filter-error" tone="error" title="Revisa los filtros">
+                {filterError.message}
+              </Feedback>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Importe neto en moneda original. Usa valores negativos para gastos.
+            </p>
+          </form>
         </CollapsibleContent>
       </Collapsible>
-
-      <section aria-label="Contexto del historial" className="atlantic-hero min-w-0 p-5 sm:p-6">
-        <div className="flex min-w-0 flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="hero-caption text-sm">
-              {activeFilterCount ? "Vista filtrada" : "Tu actividad"}
-            </p>
-            <p className="mt-2 text-4xl font-semibold tabular-nums [overflow-wrap:anywhere]">
-              {transactionsLoading
-                ? "Buscando…"
-                : transactionsError
-                  ? "Sin confirmar"
-                  : transactionsMeta.totalItems.toLocaleString("es-CR")}
-            </p>
-            <p className="hero-caption mt-1 text-sm">Movimientos encontrados</p>
-          </div>
-          <p className="hero-caption max-w-sm text-sm leading-relaxed">
-            Cada importe conserva su moneda. Consulta la ficha para ver todas las líneas del
-            movimiento.
-          </p>
-        </div>
-      </section>
       <AppliedHistoryFilters
         filters={appliedFilters}
         onRemove={removeFilter}
@@ -1242,9 +1204,6 @@ export function TransactionsContent({
             >
               Historial
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Más recientes primero · agrupados por fecha contable.
-            </p>
           </div>
           <div
             role="group"

@@ -157,7 +157,7 @@ export function AccountFormDialog({
               <Input id={`${idPrefix}-currency`} value={formData.currency} disabled />
             )}
           </AccessibleField>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm leading-relaxed text-muted-foreground">
             La institución y la moneda se conservan después de crear la cuenta. No se agregan fondos
             con este formulario.
           </p>
@@ -165,6 +165,7 @@ export function AccountFormDialog({
             <AccessibleField className="flex flex-wrap items-center gap-3">
               <Switch
                 id={`${idPrefix}-overdraft`}
+                aria-describedby={`${idPrefix}-overdraft-help`}
                 checked={formData.allowOverdraft}
                 onCheckedChange={(allowOverdraft) =>
                   onFormDataChange({ ...formData, allowOverdraft })
@@ -172,6 +173,13 @@ export function AccountFormDialog({
                 disabled={busy}
               />
               <Label htmlFor={`${idPrefix}-overdraft`}>Permitir sobregiro</Label>
+              <p
+                id={`${idPrefix}-overdraft-help`}
+                className="basis-full text-sm text-muted-foreground"
+              >
+                Indica si el banco permite un saldo negativo. Desactivarlo no bloquea movimientos en
+                Zandaka.
+              </p>
             </AccessibleField>
           )}
           {error && (
