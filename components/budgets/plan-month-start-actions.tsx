@@ -292,6 +292,13 @@ function LinkMovement({
   )
 }
 
+function movementStatus(step: MonthStartStep, dirty: boolean, pending: boolean) {
+  if (pending) return "Resultado por confirmar"
+  if (step.evidence && (dirty || !step.evidence.current)) return "Vínculo por revisar"
+  if (step.kind === "payment") return step.evidence ? "Pago verificado" : "Sin gasto vinculado"
+  return step.evidence ? "Confirmado" : "Por verificar"
+}
+
 export function PlanMonthStartActions({
   data,
   options,
@@ -348,7 +355,7 @@ export function PlanMonthStartActions({
             <li key={step.key} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0">
                 <p className="font-medium">
-                  {step.kind === "payment" ? `Pago · ${step.label}` : step.label}
+                  {step.kind === "payment" ? `Pago externo · ${step.label}` : step.label}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {account(step.fromAccountId)}
@@ -356,15 +363,7 @@ export function PlanMonthStartActions({
                   {step.toAccountId && ` → ${account(step.toAccountId)}`} ·{" "}
                   {money(step.planned, step.currency)} previstos
                 </p>
-                <p className="text-sm">
-                  {pending
-                    ? "Resultado por confirmar"
-                    : step.evidence?.current && !dirty
-                      ? "Confirmado"
-                      : step.evidence
-                        ? "Por revisar"
-                        : "Por verificar"}
-                </p>
+                <p className="text-sm">{movementStatus(step, dirty, pending)}</p>
                 {step.evidence?.movements.map((item, index) => (
                   <p key={`${item.id}.${index}`} className="text-sm text-muted-foreground">
                     <Link
@@ -387,7 +386,11 @@ export function PlanMonthStartActions({
                     disabled={dirty}
                     onClick={() => setActive({ type: "link", step })}
                   >
-                    {step.evidence ? "Revisar vínculo" : "Vincular movimiento"}
+                    {step.evidence
+                      ? "Revisar vínculo"
+                      : step.kind === "payment"
+                        ? "Vincular gasto"
+                        : "Vincular movimiento"}
                   </Button>
                 )}
                 {step.kind === "transfer" && (!step.evidence || pending) && (

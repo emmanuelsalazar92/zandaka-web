@@ -103,7 +103,7 @@ export function AccountsContent() {
       >
         <div className={styles.heroTop}>
           <div>
-            <p className={styles.heroCaption}>Tu dinero, por moneda · Cuentas activas</p>
+            <p className={styles.heroCaption}>Saldo registrado · Cuentas activas</p>
             {state.loading ? (
               <Skeleton className="my-4 h-14 w-64 max-w-full bg-white/20" />
             ) : (
@@ -117,18 +117,15 @@ export function AccountsContent() {
                     : "Tu primera cuenta"}
               </p>
             )}
-            <p className={styles.heroCaption}>
-              {total
-                ? `${total.count} ${total.count === 1 ? "cuenta en" : "cuentas en"} ${total.currency}. `
-                : ""}
-              Saldos registrados; no representan una conciliación bancaria. Las monedas no se suman
-              entre sí.
-            </p>
-            <div
-              className={styles.heroChoices}
-              role="group"
-              aria-label="Moneda del saldo protagonista"
-            >
+            {total && (
+              <p className={styles.heroCaption} aria-live="polite">
+                {total.count} {total.count === 1 ? "cuenta en" : "cuentas en"} {total.currency}
+              </p>
+            )}
+            <div className={styles.heroChoices} role="group" aria-labelledby="summary-currency">
+              <span id="summary-currency" className={styles.heroCaption}>
+                Moneda del resumen
+              </span>
               {totals.map((row) => (
                 <button
                   key={row.currency}
@@ -183,7 +180,7 @@ export function AccountsContent() {
             setDensity={setDensity}
           >
             <AccessibleField className="space-y-1">
-              <Label htmlFor="accounts-currency">Filtrar cuentas por moneda</Label>
+              <Label htmlFor="accounts-currency">Moneda de la lista</Label>
               <SearchableSelect
                 id="accounts-currency"
                 value={currency}
@@ -200,7 +197,7 @@ export function AccountsContent() {
               <p role="status" className={styles.caption}>
                 {state.loading
                   ? "Consultando cuentas…"
-                  : `${visible.length} de ${state.accounts.length} cuentas activas. Los importes conservan su moneda.`}
+                  : `${visible.length} de ${state.accounts.length} cuentas activas · ${currency === "ALL" ? "Todas las monedas" : currency}`}
               </p>
               {!state.loading && visible.length === 0 ? (
                 <EmptyState

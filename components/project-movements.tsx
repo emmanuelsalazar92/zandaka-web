@@ -383,7 +383,7 @@ function MovementSearch({
             <Pager info={search.result.data} onPage={setPage} />
           </section>
         )}
-        <div className="sticky bottom-0 space-y-2 border-t bg-card py-3">
+        <div className="min-w-0 space-y-2 border-t bg-card py-3">
           <p className="text-sm text-muted-foreground" id={formId} role="status">
             {selected.size} {selected.size === 1 ? "línea seleccionada" : "líneas seleccionadas"}
             {filters.kind === "refund" && " · Reembolso"}

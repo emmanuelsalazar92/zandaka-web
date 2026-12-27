@@ -4,6 +4,14 @@ Implementación del 6 de noviembre de 2026, en `staging`, con commit local. Sin 
 
 ## Cuentas: dónde está el dinero
 
+### Alcance y acciones (ZA-165)
+
+«Moneda del resumen» destaca el saldo registrado de todas las cuentas activas en esa moneda. «Moneda de la lista» filtra únicamente las filas junto con la búsqueda. El contador de la lista muestra su propio alcance. La confirmación de desactivación identifica la cuenta por nombre y moneda. Las acciones de edición y desactivación conservan el nombre de la cuenta en su etiqueta accesible.
+
+Web inicia «Permitir sobregiro» **activado** y envía siempre el booleano elegido en `allowOverdraft`. Si otro cliente omite el campo, la API usa `false` y escribe explícitamente `allow_overdraft` (0 o 1), independientemente del valor predeterminado de SQLite (1). El indicador registra la preferencia de la cuenta. No se usa para impedir movimientos que produzcan saldo negativo. Se conservan los valores existentes y las reglas de operación.
+
+### Consulta y creación
+
 La lectura usa el reporte existente de cuentas activas. Los saldos se presentan **por moneda**, sin sumar CRC y USD ni consultar una cotización para esta vista. El selector del protagonista cambia la moneda destacada; la lista tiene su propio filtro explícito. Una moneda con algún saldo desconocido queda por confirmar, conservando los demás importes conocidos.
 
 La lista agrupa por institución, ofrece búsqueda por nombre, orden y densidad Cómoda/Compacta. La ordenación por saldo separa monedas antes de comparar importes; la alfabética ordena por nombre. Cada fila declara banco, moneda, estado, saldo registrado y sobres activos, con accesos a sobres y movimientos. El saldo registrado de la cuenta no certifica una conciliación bancaria.
@@ -17,6 +25,8 @@ El selector incluye cuenta, institución y moneda. Un enlace `/envelopes?account
 El protagonista suma exclusivamente **sobres activos de la cuenta seleccionada**. El contexto lateral conserva por separado el saldo registrado de la cuenta, cuyo alcance puede incluir líneas de sobres inactivos. No se presenta esa diferencia como dinero libre ni se ajustan saldos.
 
 El reparto usa la suma de saldos positivos como denominador. Negativos y ceros no participan en sus barras/porcentajes, pero los negativos sí forman parte del saldo firmado. Si falta un saldo se retienen total y porcentajes como por confirmar; los negativos conocidos siguen siendo revisables. Los estados son Saldo positivo, Sin saldo, Saldo negativo y Por confirmar. Ninguna participación equivale a salud, suficiencia o cumplimiento de una meta.
+
+**ZA-166.** En cuentas con más de tres sobres, «Top 3» identifica los tres mayores saldos positivos cuando hay al menos tres. «Otros» agrupa los positivos restantes e indica cuántos son. Se suman sus importes antes de calcular el porcentaje sobre la misma base, sin restar porcentajes redondeados. Con nueve sobres, 59,36 %, 14,56 % y 10,4 % dejan 15,68 % para los otros seis. Cada proporción se redondea por separado a dos decimales y puede haber diferencias de centésimas en la suma. Los extremos parciales se indican como `<0,01%` o `>99,99%`. Sin saldo positivo o con una base desconocida se omiten las barras.
 
 Búsqueda sin sensibilidad a acentos, orden, filtros de estado y densidad actúan localmente: no vuelven a consultar la API ni cambian el saldo/denominador global de la cuenta. Los vacíos distinguen ausencia de sobres de ausencia de coincidencias; los errores no se convierten en cero. Cada fila abre todos los movimientos de ese sobre.
 

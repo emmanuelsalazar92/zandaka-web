@@ -281,14 +281,15 @@ export function ReconciliationCreate({
                   inputMode="decimal"
                   value={manual}
                   onChange={(event) => setManual(event.target.value)}
-                  placeholder="Por ejemplo, 1234.56"
+                  aria-describedby={
+                    manual.trim() && manualResult.error ? undefined : "counted-total-format"
+                  }
                 />
                 {manual.trim() && manualResult.error ? (
                   <AccessibleFieldError>{manualResult.error}</AccessibleFieldError>
                 ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Introduce el saldo del banco o el efectivo contado. Usa punto decimal, sin
-                    separadores de miles.
+                  <p id="counted-total-format" className="text-sm text-muted-foreground">
+                    Coma o punto decimal, sin separadores de miles.
                   </p>
                 )}
               </AccessibleField>

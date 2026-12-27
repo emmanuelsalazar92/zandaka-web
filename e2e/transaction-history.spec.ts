@@ -331,9 +331,9 @@ for (const width of [360, 390, 1440])
             )
             await page.getByRole("button", { name: "Filtros", exact: true }).click()
             await page.locator("#filter-keyword").fill("lote")
-            await page.getByRole("button", { name: "Buscar", exact: true }).click()
+            await page.getByRole("button", { name: "Aplicar", exact: true }).click()
             await expect(status(page)).toContainText("1–10 de 60")
-            await page.getByRole("button", { name: "Filtros", exact: true }).click()
+
             await page.evaluate(
               ({ scale, font }) => {
                 document.documentElement.style.fontSize = `${scale}%`
@@ -402,9 +402,9 @@ test("a batch of 50 preserves applied filters, density, page and scroll when ope
   await expect(rows(page)).toHaveCount(10)
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await page.locator("#filter-keyword").fill("lote")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(status(page)).toContainText("1–10 de 60")
-  await page.getByRole("button", { name: "Filtros", exact: true }).click()
+
   await choose(page, "Movimientos por página", "50")
   await expect(rows(page)).toHaveCount(50)
   await expect(status(page)).toHaveAttribute("aria-live", "polite")
@@ -441,7 +441,7 @@ test("applied filters use Spanish labels and can be removed independently", asyn
   await expect(rows(page)).toHaveCount(10)
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await choose(page, "Tipo", "Gasto")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(page.getByRole("region", { name: "Filtros aplicados" })).toContainText("Tipo: Gasto")
   await expect(page.getByRole("region", { name: "Filtros aplicados" })).not.toContainText("EXPENSE")
   await page.getByRole("button", { name: "Quitar filtro Tipo: Gasto", exact: true }).click()
@@ -457,7 +457,7 @@ test("confirmed empty results have one useful exit and clear the applied search"
   await expect(rows(page)).toHaveCount(10)
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await page.locator("#filter-keyword").fill("nadie")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(
     page.getByText("Ningún movimiento coincide con los filtros", { exact: true }),
   ).toHaveCount(1)
@@ -471,9 +471,7 @@ for (const mode of ["error", "malformed"] as const)
   test(`history ${mode}: no stale or fictitious zero result`, async ({ page }) => {
     const state = await fixture(page, mode)
     await page.goto("/transactions")
-    await expect(page.getByRole("region", { name: "Contexto del historial" })).toContainText(
-      "Sin confirmar",
-    )
+    await expect(page.getByText("No pudimos cargar los movimientos", { exact: true })).toBeVisible()
     await expect(rows(page)).toHaveCount(0)
     await expect(
       page.getByText("Ningún movimiento coincide con los filtros", { exact: true }),
@@ -495,12 +493,41 @@ test("late responses cannot replace a newer filter result", async ({ page }) => 
   await expect(rows(page)).toHaveCount(0)
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await page.locator("#filter-keyword").fill("nadie")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(status(page)).toContainText("Sin movimientos")
   state.release()
   await expect(rows(page)).toHaveCount(0)
   await expect(page.getByRole("region", { name: "Filtros aplicados" })).toContainText('"nadie"')
 })
+
+for (const viewport of [
+  { width: 1024, height: 576 },
+  { width: 588, height: 485 },
+  { width: 512, height: 288 },
+]) {
+  test("filters by keyboard at " + viewport.width, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await fixture(page)
+    await page.goto("/transactions")
+    await expect(rows(page)).toHaveCount(10)
+    await page.evaluate(() => document.documentElement.classList.add("dark"))
+    await page.getByRole("button", { name: "Filtros", exact: true }).press("Enter")
+    const apply = page.getByRole("button", { name: "Aplicar", exact: true })
+    await expect(apply).toBeFocused()
+    await expect(apply).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press("Tab")
+    const clear = page.getByRole("button", { name: "Limpiar", exact: true })
+    await expect(clear).toBeFocused()
+    await expect(clear).toBeInViewport({ ratio: 1 })
+    await page.getByPlaceholder("Sin mínimo").fill("100")
+    await page.getByPlaceholder("Sin máximo").fill("10")
+    await apply.click()
+    await expect(page.locator("#filter-amount-min")).toBeFocused()
+    await clear.click()
+    await expect(page.locator("#history-filters")).toBeHidden()
+    await expect(rows(page)).toHaveCount(10)
+  })
+}
 
 test("invalid ranges stay editable and never request misleading results", async ({ page }) => {
   const state = await fixture(page)
@@ -510,7 +537,7 @@ test("invalid ranges stay editable and never request misleading results", async 
   await page.locator("#filter-date-from").fill("2026-11-03")
   await page.locator("#filter-date-to").fill("2026-11-01")
   const reads = state.reads.length
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(page.locator("#history-filter-error")).toContainText("La fecha Desde")
   await expect(page.locator("#filter-date-from")).toBeFocused()
   expect(state.reads).toHaveLength(reads)
@@ -518,7 +545,7 @@ test("invalid ranges stay editable and never request misleading results", async 
   await page.locator("#filter-date-to").fill("")
   await page.locator("#filter-amount-min").fill("-1")
   await page.locator("#filter-amount-max").fill("-10")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await expect(page.locator("#history-filter-error")).toContainText("El importe mínimo")
   expect(state.reads).toHaveLength(reads)
 })

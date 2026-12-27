@@ -32,6 +32,11 @@ export type ReportSnapshot = {
   totalCrc: number
   totalUsd: number
   exchangeRateUsed: number | null
+  capturedOn?: string | null
+  rateSource?: string | null
+  rateEffectiveDate?: string | null
+  ccssRevision?: string | null
+  incomeTaxRevision?: string | null
   ccssRuleSetId?: number | null
   incomeTaxRuleSetId?: number | null
   exchangeRateId: number | null
@@ -177,6 +182,11 @@ const parseReportSnapshot = (raw: unknown): ReportSnapshot => {
     totalUsd: toNumber(item.totalUsd ?? item.total_usd, Number.NaN),
     exchangeRateUsed: toNullableNumber(item.exchangeRateUsed ?? item.exchange_rate_used),
     exchangeRateId: toNullableNumber(item.exchangeRateId ?? item.exchange_rate_id),
+    capturedOn: toStringValue(item.captured_on) || null,
+    rateSource: toStringValue(item.rate_source) || null,
+    rateEffectiveDate: toStringValue(item.rate_effective_date) || null,
+    ccssRevision: toStringValue(item.ccss_revision) || null,
+    incomeTaxRevision: toStringValue(item.income_tax_revision) || null,
     ccssRuleSetId: toNullableNumber(item.ccssRuleSetId ?? item.ccss_rule_set_id),
     incomeTaxRuleSetId: toNullableNumber(item.incomeTaxRuleSetId ?? item.income_tax_rule_set_id),
     consolidatedAmount: toNullableNumber(item.consolidatedAmount ?? item.consolidated_amount),

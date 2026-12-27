@@ -53,6 +53,11 @@ export function AccountDeactivateDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{isActive ? "Desactivar" : "Activar"} cuenta</AlertDialogTitle>
           <AlertDialogDescription>
+            {account && (
+              <strong className="mb-2 block wrap-anywhere text-foreground">
+                {account.name} · {account.currency}
+              </strong>
+            )}
             La cuenta dejará de aparecer entre las activas. Sus movimientos históricos se conservan.
           </AlertDialogDescription>
           {isBlocked ? (

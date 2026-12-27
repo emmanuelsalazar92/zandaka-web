@@ -136,6 +136,84 @@ const triggerFor = (page: Page, id = 1) =>
 const dialogFor = (page: Page) =>
   page.getByRole("dialog", { name: "Detalle del movimiento", exact: true })
 
+test("owner reviews the signed impact, recovers a lost receipt and can audit the change", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 620 })
+  await fixture(page)
+  const detail = { ...data(1), description: "Taxi", correction: { available: true, revision: 0 } }
+  let committed = false
+  const requests: string[] = []
+  const impact = {
+    transactionId: 1,
+    actor: "QA",
+    date: detail.date,
+    before: "Taxi",
+    after: "Taxi",
+    reason: "Factura",
+    confirmation: "a".repeat(64),
+    effects: [
+      {
+        lineId: 1,
+        accountId: 1,
+        envelopeId: 1,
+        currency: "USD",
+        before: -1234.56,
+        after: -20,
+        delta: 1214.56,
+      },
+    ],
+  }
+  let requestId = ""
+  await page.route("**/api/transactions/1?**", (route) => route.fulfill({ json: detail }))
+  await page.route("**/api/transactions/1/corrections**", (route) => {
+    const request = route.request()
+    expect(request.headers().authorization).toBe("Bearer " + "x".repeat(43))
+    const receipt = { ...impact, requestId, appliedAt: "2026-12-19T18:30:00Z" }
+    if (request.method() === "GET") return route.fulfill({ json: committed ? [receipt] : [] })
+    if (request.url().endsWith("/preview")) {
+      requestId = request.postDataJSON().requestId
+      return route.fulfill({ json: { ...impact, requestId } })
+    }
+    expect(request.url()).toMatch(/\/confirm$/)
+    requests.push(request.postData()!)
+    if (!committed) {
+      committed = true
+      detail.correction.revision = 1
+      detail.lines[0].amount = -20
+      return route.abort("failed")
+    }
+    return route.fulfill({ json: receipt })
+  })
+  await page.goto("/transactions")
+  await triggerFor(page).click()
+  const dialog = page.getByRole("dialog", { name: "Correcciones · #1" })
+  async function unlock() {
+    await dialogFor(page)
+      .getByRole("button", { name: /^Correcciones/ })
+      .click()
+    await dialog.getByLabel("Clave de correcciones").fill("x".repeat(43))
+    await dialog.getByRole("button", { name: "Consultar historial" }).click()
+  }
+  await unlock()
+  await dialog.getByLabel(/Importe sin signo/).fill("20")
+  const review = dialog.getByRole("button", { name: "Revisar impacto" })
+  await expect(review).toBeDisabled()
+  await dialog.getByLabel("Motivo de la corrección").fill("Factura")
+  await review.click()
+  await expect(dialog.getByText("Motivo · Factura")).toBeVisible()
+  await expect(dialog.getByText(/USD.*→.*USD/)).toBeVisible()
+  expect(requests).toEqual([])
+  await dialog.getByRole("button", { name: "Confirmar corrección" }).click()
+  await dialog.getByRole("button", { name: "Reintentar la misma solicitud" }).click()
+  await expect(dialogFor(page).getByText("Corrección registrada")).toBeVisible()
+  expect(requests).toHaveLength(2)
+  expect(requests[0]).toBe(requests[1])
+  await unlock()
+  await dialog.getByText("Historial (1)").click()
+  await expect(dialog.getByText("Motivo · Factura")).toBeVisible()
+})
+
 for (const transfer of [false, true])
   for (const width of [360, 390, 1440])
     for (const theme of ["light", "dark"] as const)
@@ -229,7 +307,7 @@ test("closing with Escape preserves filters, page and scroll and restores the ac
   await page.goto("/transactions")
   await page.getByRole("button", { name: "Filtros", exact: true }).click()
   await page.locator("#filter-keyword").fill("reserva familiar")
-  await page.getByRole("button", { name: "Buscar", exact: true }).click()
+  await page.getByRole("button", { name: "Aplicar", exact: true }).click()
   await page.getByRole("button", { name: "Página siguiente", exact: true }).click()
   const trigger = triggerFor(page, 19)
   await trigger.scrollIntoViewIfNeeded()

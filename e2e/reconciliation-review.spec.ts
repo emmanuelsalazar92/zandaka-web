@@ -79,7 +79,7 @@ type Mode =
   | "slow-detail"
   | "catalog-error"
   | "slow-ignore"
-async function fixture(page: Page, mode: Mode = "success") {
+async function fixture(page: Page, mode: Mode = "success", bankCurrency: "CRC" | "USD" = "USD") {
   await installSyntheticAPI(page)
   const creates: Record<string, unknown>[] = [],
     ignores: number[] = [],
@@ -91,7 +91,10 @@ async function fixture(page: Page, mode: Mode = "success") {
     release = resolve
   })
   const records: Record<number, ReconciliationRecord[]> = {
-    1: [record(1), { ...record(1, 12, "IGNORED"), date: "2026-10-30" }],
+    1: [
+      { ...record(1), currency: bankCurrency },
+      { ...record(1, 12, "IGNORED"), currency: bankCurrency, date: "2026-10-30" },
+    ],
     2: [record(2), { ...record(2, 22, "IGNORED"), date: "2026-10-30" }],
   }
   if (mode === "open" || mode === "slow-ignore")
@@ -125,7 +128,7 @@ async function fixture(page: Page, mode: Mode = "success") {
         {
           id: 1,
           name: "Banco familiar para proyectos de largo plazo",
-          currency: "USD",
+          currency: bankCurrency,
           is_active: 1,
           type: "BANK",
           institution: "Banco Horizonte",
@@ -167,7 +170,7 @@ async function fixture(page: Page, mode: Mode = "success") {
     return route.fulfill({
       json: {
         accountId: mode === "malformed-preview" ? 999 : id,
-        currency: "USD",
+        currency: id === 1 ? bankCurrency : "USD",
         date,
         expectedTotal: mode === "slow-date" && date === "2026-11-02" ? 777 : 100.3,
       },
@@ -210,9 +213,10 @@ async function fixture(page: Page, mode: Mode = "success") {
         json: { error: { code: "CONFLICT", message: "private state" } },
       })
     const countedTotal = body.countMethod === "DENOMINATION_COUNT" ? 100.3 : body.realBalance!,
-      difference = countedTotal === 100.3 ? 0 : 0.01
+      difference = (Math.round(countedTotal * 100) - 10030) / 100
     const saved: ReconciliationRecord = {
       ...record(body.accountId, 900),
+      currency: body.accountId === 1 ? bankCurrency : "USD",
       date: body.date,
       countMethod: body.countMethod,
       countedTotal,
@@ -402,6 +406,37 @@ for (const view of ["list", "cash", "detail"])
               await expect(target).toHaveCount(0)
             }
           })
+
+for (const currency of ["CRC", "USD"] as const) {
+  for (const amount of ["12,34", "12.34"]) {
+    test(`manual ${currency} ${amount} matches preview and saved detail`, async ({ page }) => {
+      const state = await fixture(page, "success", currency)
+      await account(page)
+      await page.getByRole("button", { name: "Nueva conciliación", exact: true }).click()
+      const form = dialog(page)
+      const input = form.getByLabel(`Total contado en ${currency}`)
+      const submit = form.getByRole("button", { name: "Crear conciliación", exact: true })
+      await expect(input).toHaveAccessibleDescription(/Coma o punto decimal/)
+      await input.fill("1,000")
+      await expect(input).toHaveAccessibleDescription(/hasta 2 decimales/)
+      await expect(submit).toBeDisabled()
+      await input.fill(amount)
+      const comparison = page.getByRole("region", { name: "Comparación de saldos" })
+      await expect(comparison).toContainText(`${currency} 12,34`)
+      await expect(comparison).toContainText(`-${currency} 87,96`)
+      await submit.click()
+      await expect(form).toHaveCount(0)
+      expect(state.creates).toHaveLength(1)
+      expect(state.creates[0]).toMatchObject({ realBalance: 12.34 })
+      await page.reload()
+      await page
+        .getByRole("button", { name: "Ver detalle de conciliación 900", exact: true })
+        .click()
+      await expect(comparison).toContainText(`${currency} 12,34`)
+      await expect(comparison).toContainText(`-${currency} 87,96`)
+    })
+  }
+}
 
 test("manual cents preserve the posted amount and create an open review without adjustments", async ({
   page,

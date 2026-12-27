@@ -176,6 +176,67 @@ test("access and transport results never present cached checks as current", asyn
   }
 })
 
+test("loopback reuses an approved operator via the password manager and respects revocation", async ({
+  page,
+  baseURL,
+}) => {
+  await installSyntheticAPI(page, "current", { origin: baseURL })
+  const token = "B".repeat(43)
+  let revoked = false
+  const saved: string[] = []
+  await page.exposeFunction("saveForTest", (value: string) => saved.push(value))
+  await page.addInitScript(() => {
+    Object.defineProperties(navigator.credentials, {
+      store: {
+        value: async (item: { password: string }) => {
+          await (
+            window as Window & { saveForTest?: (value: string) => Promise<void> }
+          ).saveForTest?.(item.password)
+          return item
+        },
+      },
+      get: {
+        value: async (options: { password: boolean; mediation: string }) =>
+          options.password && options.mediation === "required"
+            ? { id: "zandaka-operator", type: "password", password: "B".repeat(43) }
+            : null,
+      },
+    })
+  })
+  await page.route(endpoint, (route) => {
+    const request = route.request()
+    expect(request.url()).not.toContain(token)
+    if (request.headers().authorization !== `Bearer ${token}` || revoked)
+      return route.fulfill({ status: 401, json: {} })
+    return route.fulfill({ json: report(now) })
+  })
+  await page.goto("/console")
+  const login = async (value: string) => {
+    await page.getByLabel("Token de operador").fill(value)
+    await page.getByLabel(/Guardar en el gestor/).check()
+    await page.getByRole("button", { name: "Consultar diagnóstico" }).click()
+  }
+  await login("C".repeat(43))
+  await expect(page.getByText("Acceso restringido", { exact: true })).toBeVisible()
+  expect(saved).toEqual([])
+  await login(token)
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved).toEqual([token])
+  await page.reload()
+  await page.getByRole("button", { name: "Usar acceso guardado" }).click()
+  for (const label of ["API", "SQLite", "Tipo de cambio", "Archivo de reportes"]) {
+    await expect(row(page, label).getByText("Operativo", { exact: true })).toBeVisible()
+    await expect(row(page, label).locator("time").first()).toHaveAttribute("datetime", now)
+  }
+  revoked = true
+  await page.getByRole("button", { name: "Actualizar" }).click()
+  await expect(page.getByText("Acceso restringido", { exact: true })).toBeVisible()
+  await expect(row(page, "SQLite").locator("time")).toHaveCount(0)
+  expect(
+    await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie])),
+  ).not.toContain(token)
+})
+
 test("operator token stays in the console and is cleared on sign-out", async ({
   page,
   baseURL,

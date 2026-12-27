@@ -164,6 +164,16 @@ describe("guided reconciliation", () => {
     for (const value of ["", "1 000", "1,234.56", "x10", "1e2", "0.001"])
       expect(reconciliationManualAmount(value, "USD").value).toBeNull()
   })
+  it.each(["CRC", "USD"])("checks the typed precision before normalizing %s", (currency) => {
+    for (const value of ["12,34", "12.34"])
+      expect(reconciliationManualAmount(value, currency)).toEqual({ value: 12.34, error: null })
+    for (const value of ["1,000", "1.000", "12.340", "1,234", "1.234"])
+      expect(reconciliationManualAmount(value, currency).error).toContain("hasta 2 decimales")
+    for (const value of ["1.234,56", "1,234.56", "1 234", "1 234", "12,,34", "1.000.000"])
+      expect(reconciliationManualAmount(value, currency).error).toContain("separadores de miles")
+    for (const value of ["12.", "12,", ",", "1e3"])
+      expect(reconciliationManualAmount(value, currency).value).toBeNull()
+  })
   it("counts exact denominations and preserves invalid quantities for correction", () => {
     expect(reconciliationQuantities(denominations, { 1: "3", 2: "5" })).toMatchObject({
       total: 100.3,

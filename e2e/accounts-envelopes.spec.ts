@@ -373,6 +373,39 @@ test("switching currency/account cancels stale envelopes and never relabels a pr
   ).toHaveCount(0)
 })
 
+test("nine positive envelopes show Top 3 and the remaining six in the same currency", async ({
+  page,
+}) => {
+  const model = await fixture(page)
+  model.rows[1] = [5936, 1456, 1040, 500, 400, 300, 200, 100, 68].map((balance, i) => ({
+    ...model.rows[1][i],
+    balance,
+  }))
+  await page.goto("/envelopes?accountId=1")
+  const hero = page.getByRole("region", { name: "Saldo y distribución de sobres" })
+  await expect(hero.getByRole("heading", { name: /Top 3/ })).toBeVisible()
+  await expect(hero.getByText("Otros (6)")).toBeVisible()
+  await expect(hero.locator("strong")).toHaveText(["59,36%", "14,56%", "10,4%", "15,68%"])
+  await choose(page, "Cuenta de los sobres", "Cuenta de viajes USD")
+  await expect(hero.getByText("Experiencias")).toBeVisible()
+  await expect(hero.getByText(/Top 3|Otros/)).toHaveCount(0)
+  await expect(hero.locator("strong")).toHaveCount(2)
+  expect(model.writes).toEqual([])
+})
+
+test("zero balances have no bars and very small shares remain visible", async ({ page }) => {
+  const model = await fixture(page)
+  model.rows[1] = model.rows[1].slice(0, 3).map((row) => ({ ...row, balance: 0 }))
+  await page.goto("/envelopes?accountId=1")
+  const hero = page.getByRole("region", { name: "Saldo y distribución de sobres" })
+  await expect(hero.getByText("Sin saldos positivos para repartir.")).toBeVisible()
+  await expect(hero.locator("strong")).toHaveCount(0)
+  model.rows[1][0].balance = 100000
+  model.rows[1][1].balance = 1
+  await page.reload()
+  await expect(hero.locator("strong")).toHaveText([">99,99%", "<0,01%"])
+})
+
 test("missing balances remain unknown while known negatives are still actionable", async ({
   page,
 }) => {
@@ -417,6 +450,22 @@ test("search, sorting and density change only the view and preserve the full dis
   expect(model.writes).toEqual([])
 })
 
+test("summary currency and list currency have independent scopes", async ({ page }) => {
+  const model = await fixture(page)
+  await page.goto("/accounts")
+  const summary = page.getByRole("group", { name: "Moneda del resumen" })
+  await summary.getByRole("button", { name: "USD" }).click()
+  await expect(page.getByText("1 cuenta en USD", { exact: true })).toBeVisible()
+  await expect(page.getByText("3 de 3 cuentas activas · Todas las monedas")).toBeVisible()
+  await expect(page.getByTestId("account-row")).toHaveCount(3)
+  await choose(page, "Moneda de la lista", "CRC")
+  await expect(page.getByText("2 de 3 cuentas activas · CRC")).toBeVisible()
+  await expect(page.getByTestId("account-row")).toHaveCount(2)
+  await expect(page.getByText("1 cuenta en USD", { exact: true })).toBeVisible()
+  await expect(summary.getByRole("button", { name: "USD" })).toHaveAttribute("aria-pressed", "true")
+  expect(model.writes).toEqual([])
+})
+
 test("creating a missing institution keeps the account draft, currency and overdraft choice", async ({
   page,
 }) => {
@@ -426,7 +475,10 @@ test("creating a missing institution keeps the account draft, currency and overd
   const dialog = page.getByRole("dialog", { name: "Crear cuenta", exact: true })
   await dialog.getByLabel("Nombre de la cuenta", { exact: true }).fill("Nueva cuenta en dólares")
   await choose(page, "Moneda de la cuenta", "USD · Dólar")
-  await dialog.getByRole("switch", { name: "Permitir sobregiro", exact: true }).click()
+  const overdraft = dialog.getByRole("switch", { name: "Permitir sobregiro", exact: true })
+  await expect(overdraft).toBeChecked()
+  await expect(overdraft).toHaveAccessibleDescription(/saldo negativo.*no bloquea movimientos/)
+  await overdraft.click()
   await dialog.getByRole("button", { name: "Crear institución aquí", exact: true }).click()
   await dialog
     .getByLabel("Nombre de la nueva institución", { exact: true })
@@ -450,6 +502,25 @@ test("creating a missing institution keeps the account draft, currency and overd
     name: "Nueva cuenta en dólares",
   })
   expect(model.writes.filter((write) => write.path === "/accounts")).toHaveLength(1)
+  expect(model.accounts.find((account) => account.id === 4)?.balance).toBe(0)
+  const target = page.getByRole("heading", { name: "Nueva cuenta en dólares" })
+  await expect(
+    page.getByRole("button", { name: "Editar cuenta Nueva cuenta en dólares" }),
+  ).toBeVisible()
+  const deactivate = page.getByRole("button", { name: "Desactivar cuenta Nueva cuenta en dólares" })
+  await deactivate.click()
+  const confirm = page.getByRole("alertdialog", { name: "Desactivar cuenta" })
+  await expect(confirm).toHaveAccessibleDescription(/Nueva cuenta en dólares · USD/)
+  await confirm.getByRole("button", { name: "Cancelar" }).click()
+  await expect(target).toBeVisible()
+  await deactivate.click()
+  await confirm.getByRole("button", { name: "Confirmar" }).click()
+  await expect(target).toHaveCount(0)
+  expect(model.writes.map((write) => write.path)).toEqual([
+    "/institutions",
+    "/accounts",
+    "/accounts/4/deactivate",
+  ])
 })
 
 test("inline category and group creation stays separate from linking and never assigns money", async ({

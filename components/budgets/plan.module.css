@@ -261,6 +261,12 @@
   font-size: 0.75rem;
   color: var(--marea-muted);
 }
+.rounding {
+  flex-basis: 100%;
+  text-align: end;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 .groupFooter strong {
   color: var(--accent-foreground);
   font-variant-numeric: tabular-nums;

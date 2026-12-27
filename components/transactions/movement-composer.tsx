@@ -74,12 +74,16 @@ export function MovementComposer({
     [description, setDescription] = React.useState(initialDescription)
   const [lines, setLines] = React.useState<MovementLineDraft[]>([emptyMovementLine(1)])
   const nextKey = React.useRef(2)
+  const errorSummary = React.useRef<HTMLDivElement>(null)
   const [advanced, setAdvanced] = React.useState(false),
     [busy, setBusy] = React.useState(false),
     [uncertain, setUncertain] = React.useState(false),
     [error, setError] = React.useState<string | null>(null)
   const busyRef = React.useRef(false),
     mounted = React.useRef(false)
+  React.useEffect(() => {
+    if (error && !busy) errorSummary.current?.focus()
+  }, [error, busy])
   React.useEffect(() => {
     mounted.current = true
     return () => {
@@ -231,23 +235,29 @@ export function MovementComposer({
       </DialogHeader>
       <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
         {error && (
-          <Feedback tone="error" title="Revisa el movimiento">
-            {error}
-            {!uncertain && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  onRefreshAccounts()
-                  for (const id of new Set(lines.map((l) => l.accountId).filter(Boolean)))
-                    void load(id, true)
-                }}
-              >
-                Actualizar opciones
-              </Button>
-            )}
-          </Feedback>
+          <div
+            ref={errorSummary}
+            tabIndex={-1}
+            className="rounded-lg focus:outline-2 focus:outline-offset-2 focus:outline-ring"
+          >
+            <Feedback tone="error" title="Revisa el movimiento">
+              {error}
+              {!uncertain && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    onRefreshAccounts()
+                    for (const id of new Set(lines.map((l) => l.accountId).filter(Boolean)))
+                      void load(id, true)
+                  }}
+                >
+                  Actualizar opciones
+                </Button>
+              )}
+            </Feedback>
+          </div>
         )}
         {accountsError && (
           <Feedback tone="error" title="Cuentas no disponibles">
@@ -435,10 +445,7 @@ export function MovementComposer({
                       />
                     </div>
                     <p id={`${prefix}-help`} className="text-sm text-muted-foreground">
-                      {type === "EXPENSE"
-                        ? "El gasto se guarda como salida."
-                        : "El ingreso se guarda como entrada."}{" "}
-                      Usa punto decimal, sin separadores de miles; por ejemplo, 1234.56.
+                      Usa punto decimal sin separar los miles, por ejemplo 1234.56.
                     </p>
                     <AccessibleFieldError className="text-sm text-error">
                       {state.error}
@@ -543,7 +550,7 @@ export function MovementComposer({
           </Feedback>
         )}
       </div>
-      <DialogFooter className="sticky bottom-0 z-10 min-w-0 border-t bg-card pt-3">
+      <DialogFooter className="min-w-0 border-t bg-card pt-3">
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
           Cancelar
         </Button>
