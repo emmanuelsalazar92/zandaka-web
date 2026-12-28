@@ -2,17 +2,14 @@
 
 import { ArrowLeft, CircleAlert, CircleCheck, CircleHelp, CircleX, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { formatAccountingTimestamp, formatIsoDateOnly } from "@/lib/date-only"
 import {
   checkExpires,
   checkIds,
-  checkMessage,
   diagnosticLifetimeMs,
   diagnosticTimeoutMs,
   fetchDiagnostics,
@@ -41,27 +38,8 @@ const statuses = {
 const outcomeMessages = {
   timeout: "La API no respondió en 4 segundos.",
   transport: "No se pudo contactar la API.",
-  restricted: "El diagnóstico requiere acceso de operador.",
-  disabled: "El diagnóstico no está habilitado en este entorno.",
+  unavailable: "Resumen no disponible.",
   invalid: "La respuesta del diagnóstico no se pudo verificar.",
-}
-
-// PasswordCredential is optional in Chromium and absent in some DOM typings.
-const operatorId = "zandaka-operator"
-const tokenPattern = /^[A-Za-z0-9_-]{43}$/
-function passwordManager() {
-  if (
-    !window.isSecureContext ||
-    window.top !== window ||
-    location.hostname !== "127.0.0.1" ||
-    !navigator.credentials
-  )
-    return undefined
-  return (
-    window as Window & {
-      PasswordCredential?: new (data: { id: string; password: string }) => Credential
-    }
-  ).PasswordCredential
 }
 
 type Reading = {
@@ -70,14 +48,12 @@ type Reading = {
   receivedAt: number
   openedAt: string
   lastReport?: DiagnosticReport
-  secureContext: boolean
-  usedAccess: boolean
 }
 
 type Row = {
   label: string
   state: HealthState
-  message: string
+  message?: string
   checkedAt?: string
   dataDate?: string
   previous?: DiagnosticCheck
@@ -93,7 +69,9 @@ function HealthRow({ row }: { row: Row }) {
     <li className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
       <div className="min-w-0 space-y-1.5">
         <h3 className="font-semibold">{row.label}</h3>
-        <p className="text-sm leading-relaxed text-muted-foreground">{row.message}</p>
+        {row.message && (
+          <p className="text-sm leading-relaxed text-muted-foreground">{row.message}</p>
+        )}
       </div>
       <div className="min-w-0 space-y-1.5 text-sm sm:text-right">
         <span
@@ -127,9 +105,6 @@ function HealthRow({ row }: { row: Row }) {
 }
 
 export function HealthConsole() {
-  const operatorToken = useRef<string>(undefined)
-  const remember = useRef(false)
-  const [managerMessage, setManagerMessage] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [reading, setReading] = useState<Reading>()
   const [clock, setClock] = useState(0)
@@ -138,29 +113,17 @@ export function HealthConsole() {
   useEffect(() => {
     const controller = new AbortController()
     const openedAt = new Date().toISOString()
-    const token = window.isSecureContext ? operatorToken.current : undefined
     function complete(outcome: Outcome) {
       const receivedAt = Date.now()
-      const Password = passwordManager()
-      if (remember.current && token && Password && outcome.kind === "report") {
-        void navigator.credentials
-          .store(new Password({ id: operatorId, password: token }))
-          .catch(() => setManagerMessage("No se pudo guardar el acceso en este navegador."))
-      }
-      remember.current = false
-      if (outcome.kind === "restricted" || outcome.kind === "disabled")
-        operatorToken.current = undefined
       setReading((previous) => ({
         attempt,
         outcome,
         receivedAt,
         openedAt: previous?.openedAt ?? openedAt,
-        secureContext: window.isSecureContext,
-        usedAccess: token !== undefined,
         lastReport:
           outcome.kind === "report"
             ? outcome.report
-            : outcome.kind === "restricted" || outcome.kind === "disabled"
+            : outcome.kind === "unavailable"
               ? undefined
               : previous?.lastReport,
       }))
@@ -169,7 +132,7 @@ export function HealthConsole() {
       controller.abort()
       complete({ kind: "timeout" })
     }, diagnosticTimeoutMs)
-    fetchDiagnostics(controller.signal, token).then(
+    fetchDiagnostics(controller.signal).then(
       (outcome) => {
         if (controller.signal.aborted) return
         window.clearTimeout(timer)
@@ -214,7 +177,6 @@ export function HealthConsole() {
     {
       label: "Web",
       state: "ok",
-      message: "Esta pantalla cargó en tu sesión.",
       checkedAt: reading?.openedAt,
     },
     ...checkIds.map((id): Row => {
@@ -226,7 +188,6 @@ export function HealthConsole() {
           return {
             label,
             state: check.state,
-            message: checkMessage(check),
             checkedAt: check.checkedAt,
             dataDate: check.dataDate,
           }
@@ -248,15 +209,11 @@ export function HealthConsole() {
   ]
   const summary = busy
     ? "Comprobando servicios…"
-    : unavailable === "restricted"
-      ? "Acceso restringido"
-      : unavailable === "disabled"
-        ? "Diagnóstico desactivado"
-        : rows.some((row) => row.state === "failed" || row.state === "degraded")
-          ? "Hay servicios que revisar"
-          : rows.some((row) => row.state === "unknown")
-            ? "Hay servicios por verificar"
-            : "Servicios operativos"
+    : rows.some((row) => row.state === "failed" || row.state === "degraded")
+      ? "Hay servicios que revisar"
+      : rows.some((row) => row.state === "unknown")
+        ? "Hay servicios por verificar"
+        : "Servicios operativos"
 
   return (
     <div className="marea-surface min-w-0 space-y-6 rounded-2xl bg-background p-3 wrap-anywhere sm:p-5">
@@ -303,105 +260,6 @@ export function HealthConsole() {
           </p>
         )}
       </section>
-      {unavailable === "restricted" &&
-        (reading?.secureContext ? (
-          <form
-            className="flex flex-wrap items-end gap-3"
-            method="post"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!window.isSecureContext) return
-              const form = event.currentTarget
-              const token = new FormData(form).get("operator-token")
-              if (typeof token !== "string" || !tokenPattern.test(token)) return
-              setManagerMessage("")
-              remember.current = new FormData(form).has("remember")
-              operatorToken.current = token
-              form.reset()
-              setAttempt((value) => value + 1)
-            }}
-          >
-            <div className="min-w-0 grow space-y-2 sm:max-w-xs">
-              <Label htmlFor="operator-token">Token de operador</Label>
-              <Input
-                id="operator-token"
-                name="operator-token"
-                type="password"
-                autoComplete="off"
-                required
-                minLength={43}
-                maxLength={43}
-                pattern="[A-Za-z0-9_\-]{43}"
-              />
-            </div>
-            <Button type="submit">Consultar diagnóstico</Button>
-            {passwordManager() && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={async (event) => {
-                    const button = event.currentTarget
-                    setManagerMessage("")
-                    try {
-                      const options: CredentialRequestOptions & { password: boolean } = {
-                        password: true,
-                        mediation: "required",
-                      }
-                      const saved = await navigator.credentials.get(options)
-                      if (!button.isConnected) return
-                      if (
-                        saved?.type === "password" &&
-                        saved.id === operatorId &&
-                        "password" in saved &&
-                        typeof saved.password === "string" &&
-                        tokenPattern.test(saved.password)
-                      ) {
-                        operatorToken.current = saved.password
-                        setAttempt((value) => value + 1)
-                        return
-                      }
-                    } catch {
-                      // Cancellation and unsupported stores fall back to manual access.
-                    }
-                    setManagerMessage("No se seleccionó un acceso de Zandaka.")
-                  }}
-                >
-                  Usar acceso guardado
-                </Button>
-                <label className="flex w-full items-center gap-2 text-sm">
-                  <input type="checkbox" name="remember" />
-                  Guardar en el gestor de contraseñas de este navegador
-                </label>
-              </>
-            )}
-          </form>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Usa el túnel de operador en Windows o abre la consola por HTTPS.
-          </p>
-        ))}
-      {managerMessage && (
-        <p role="status" className="text-sm">
-          {managerMessage}
-        </p>
-      )}
-      {!busy &&
-        reading?.usedAccess &&
-        unavailable !== "restricted" &&
-        unavailable !== "disabled" && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              operatorToken.current = undefined
-              setManagerMessage("")
-              setReading(undefined)
-              setAttempt((value) => value + 1)
-            }}
-          >
-            Cerrar acceso de operador
-          </Button>
-        )}
       <section aria-labelledby="service-readings">
         <h2 id="service-readings" className="mb-1 text-lg font-semibold">
           Servicios
