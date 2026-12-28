@@ -26,9 +26,9 @@ Zod verifica ID/usuario de la solicitud, IDs de línea únicos e importes numér
 
 ### Correcciones auditadas (ZA-168)
 
-Desde Movimientos, la ficha ofrece «Correcciones» cuando la API habilita el flujo para el propietario. Las consultas desde Proyectos y las vistas previas de contrapartes son de solo lectura. El parámetro `userId` no autentica. El acceso a los recibos y a la corrección requiere una clave personal independiente del diagnóstico. La Web solo la acepta en un contexto seguro del navegador (localhost o HTTPS), la mantiene en memoria mientras el diálogo está abierto y la envía en Authorization. No usar una URL HTTP de la LAN para introducir claves.
+En el laboratorio de un solo usuario, «Correcciones» funciona directamente por HTTP desde Movimientos. Las consultas desde Proyectos y las vistas previas de contrapartes son de solo lectura. Todo cliente con acceso a la API puede corregir el libro principal. Los nuevos recibos indican «Acceso local» sin identificar a una persona.
 
-1. Abrir la ficha y consultar el historial con la clave. Si existe un recibo previo, expandir «Historial» para consultar actor, fecha, motivo y cambio por línea.
+1. Abrir «Correcciones». El historial se carga automáticamente. Si no se puede consultar, elegir «Reintentar». Si existe un recibo previo, expandir «Historial» para consultar actor, fecha, motivo y cambio por línea.
 2. Revisar descripción e importe positivo sin signo (punto decimal). Escribir un motivo y elegir «Revisar impacto». El servidor determina el signo, los dos extremos de un traslado y los bloqueos por vínculos o conciliaciones.
 3. Verificar el antes, después y diferencia de cada sobre. «Volver» permite modificar la propuesta sin escribir. «Confirmar corrección» registra la revisión y actualiza la ficha y el listado.
 4. Si se pierde la respuesta, «Reintentar la misma solicitud» conserva el identificador. Tras cerrar o recargar, consultar el historial antes de iniciar otra corrección. Una revisión obsoleta se rechaza.

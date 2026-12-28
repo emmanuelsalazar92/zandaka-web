@@ -136,17 +136,18 @@ const triggerFor = (page: Page, id = 1) =>
 const dialogFor = (page: Page) =>
   page.getByRole("dialog", { name: "Detalle del movimiento", exact: true })
 
-test("owner reviews the signed impact, recovers a lost receipt and can audit the change", async ({
+test("HTTP user reviews the signed impact, recovers a lost receipt and can audit the change", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 620 })
   await fixture(page)
+  await page.addInitScript(() => Object.defineProperty(window, "isSecureContext", { value: false }))
   const detail = { ...data(1), description: "Taxi", correction: { available: true, revision: 0 } }
   let committed = false
   const requests: string[] = []
   const impact = {
     transactionId: 1,
-    actor: "QA",
+    actor: "Acceso local",
     date: detail.date,
     before: "Taxi",
     after: "Taxi",
@@ -165,10 +166,15 @@ test("owner reviews the signed impact, recovers a lost receipt and can audit the
     ],
   }
   let requestId = ""
+  let historyUnavailable = true
   await page.route("**/api/transactions/1?**", (route) => route.fulfill({ json: detail }))
   await page.route("**/api/transactions/1/corrections**", (route) => {
     const request = route.request()
-    expect(request.headers().authorization).toBe("Bearer " + "x".repeat(43))
+    expect(request.headers().authorization).toBeUndefined()
+    if (request.method() === "GET" && historyUnavailable) {
+      historyUnavailable = false
+      return route.fulfill({ status: 503, json: { code: "NOT_READY" } })
+    }
     const receipt = { ...impact, requestId, appliedAt: "2026-12-19T18:30:00Z" }
     if (request.method() === "GET") return route.fulfill({ json: committed ? [receipt] : [] })
     if (request.url().endsWith("/preview")) {
@@ -188,14 +194,19 @@ test("owner reviews the signed impact, recovers a lost receipt and can audit the
   await page.goto("/transactions")
   await triggerFor(page).click()
   const dialog = page.getByRole("dialog", { name: "Correcciones · #1" })
-  async function unlock() {
+  async function openCorrections() {
     await dialogFor(page)
       .getByRole("button", { name: /^Correcciones/ })
       .click()
-    await dialog.getByLabel("Clave de correcciones").fill("x".repeat(43))
-    await dialog.getByRole("button", { name: "Consultar historial" }).click()
+    await expect(dialog.locator("input[type=password]")).toHaveCount(0)
+    if (!committed) {
+      await expect(dialog.getByText("No se pudo consultar el historial.")).toBeVisible()
+      await expect(dialog.getByLabel(/Importe sin signo/)).toHaveCount(0)
+      await dialog.getByRole("button", { name: "Reintentar", exact: true }).click()
+    }
+    await expect(dialog.getByLabel("Motivo de la corrección")).toBeVisible()
   }
-  await unlock()
+  await openCorrections()
   await dialog.getByLabel(/Importe sin signo/).fill("20")
   const review = dialog.getByRole("button", { name: "Revisar impacto" })
   await expect(review).toBeDisabled()
@@ -209,7 +220,7 @@ test("owner reviews the signed impact, recovers a lost receipt and can audit the
   await expect(dialogFor(page).getByText("Corrección registrada")).toBeVisible()
   expect(requests).toHaveLength(2)
   expect(requests[0]).toBe(requests[1])
-  await unlock()
+  await openCorrections()
   await dialog.getByText("Historial (1)").click()
   await expect(dialog.getByText("Motivo · Factura")).toBeVisible()
 })

@@ -50,7 +50,6 @@ const receiptSchema = previewSchema.extend({ appliedAt: z.iso.datetime() })
 type Preview = z.infer<typeof previewSchema>
 type Receipt = z.infer<typeof receiptSchema>
 const messages: Record<string, string> = {
-  UNAUTHORIZED: "Verifica tu clave de correcciones.",
   REFERENCED: "Este movimiento tiene vínculos o referencias protegidas.",
   RECONCILED: "Una conciliación cubre la fecha del movimiento.",
   STALE: "El movimiento cambió. Vuelve a abrir la ficha.",
@@ -130,7 +129,7 @@ function CorrectionForm({
   onSaved: () => void
   close: () => void
 }) {
-  const [token, setToken] = React.useState("")
+  const [historyAttempt, setHistoryAttempt] = React.useState(0)
   const [history, setHistory] = React.useState<Receipt[] | null>(null)
   const [description, setDescription] = React.useState(detail.description)
   const [amount, setAmount] = React.useState(String(Math.abs(detail.lines[0]?.amount ?? 0)))
@@ -152,14 +151,34 @@ function CorrectionForm({
     if (!busy && (error || preview)) notice.current?.focus()
   }, [busy, error, preview])
   const path = "/api/transactions/" + detail.id + "/corrections"
-  const allowed = window.isSecureContext
+  React.useEffect(() => {
+    const controller = new AbortController()
+    async function loadHistory() {
+      try {
+        const response = await fetch(path, {
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        })
+        if (!response.ok) throw new Error()
+        const records = receiptSchema.array().parse(await response.json())
+        if (records.some((r) => r.transactionId !== detail.id)) throw new Error()
+        if (!controller.signal.aborted) setHistory(records)
+      } catch {
+        if (!controller.signal.aborted) setError("No se pudo consultar el historial.")
+      }
+    }
+    void loadHistory()
+    return () => controller.abort()
+  }, [path, detail.id, historyAttempt])
   const blocked =
     detail.type === "ADJUSTMENT" ||
     detail.importedTransferLink?.state === "linked" ||
     detail.importedTransferPending ||
     detail.lines.length !== (detail.type === "TRANSFER" ? 2 : 1)
-  async function run(action: "history" | "preview" | "confirm") {
-    if (lock.current || !allowed) return
+  async function run(action: "preview" | "confirm") {
+    if (lock.current || !history) return
     lock.current = true
     setBusy(true)
     setError("")
@@ -171,18 +190,16 @@ function CorrectionForm({
         amount: amount.trim(),
         reason: reason.trim(),
       }
-      const response = await fetch(path + (action === "history" ? "" : "/" + action), {
-        method: action === "history" ? "GET" : "POST",
+      const response = await fetch(path + "/" + action, {
+        method: "POST",
         cache: "no-store",
+        credentials: "omit",
         redirect: "error",
         signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body:
-          action === "history"
-            ? undefined
-            : JSON.stringify(
-                action === "confirm" ? { ...change, confirmation: preview?.confirmation } : change,
-              ),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "confirm" ? { ...change, confirmation: preview?.confirmation } : change,
+        ),
       })
       const result = await response.json()
       if (!active.current) return
@@ -190,12 +207,6 @@ function CorrectionForm({
         if (response.status < 500 && Object.hasOwn(messages, result?.code))
           throw new Rejected(messages[result.code])
         throw new Error()
-      }
-      if (action === "history") {
-        const records = receiptSchema.array().parse(result)
-        if (records.some((r) => r.transactionId !== detail.id)) throw new Error()
-        setHistory(records)
-        return
       }
       const value = (action === "confirm" ? receiptSchema : previewSchema).parse(result)
       if (
@@ -277,69 +288,55 @@ function CorrectionForm({
           </>
         )}
       </div>
-      {!allowed ? (
-        <p>Abre Zandaka en localhost o mediante HTTPS para usar la clave de correcciones.</p>
-      ) : !history ? (
-        <div className="space-y-2">
-          <Label htmlFor="correction-key">Clave de correcciones</Label>
-          <Input
-            type="password"
-            autoComplete="off"
-            id="correction-key"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            disabled={busy}
-          />
-        </div>
-      ) : (
-        !preview && (
-          <>
-            {history.length > 0 && (
-              <details>
-                <summary className="cursor-pointer font-semibold">
-                  Historial ({history.length})
-                </summary>
-                {history.map((r) => (
-                  <article className="mt-4 space-y-2" key={r.requestId}>
-                    <h3>{formatAccountingTimestamp(r.appliedAt)}</h3>
-                    <Impact detail={detail} value={r} />
-                  </article>
-                ))}
-              </details>
-            )}
-            {blocked ? (
-              <p>Este movimiento no admite correcciones directas.</p>
-            ) : (
-              <fieldset disabled={busy} className="min-w-0 space-y-3">
-                <Label htmlFor="correction-description">Descripción</Label>
-                <Input
-                  id="correction-description"
-                  value={description}
-                  maxLength={1000}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-                <Label htmlFor="correction-amount">
-                  Importe sin signo · {detail.lines[0]?.accountCurrency}
-                </Label>
-                <Input
-                  id="correction-amount"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-                <Label htmlFor="correction-reason">Motivo de la corrección</Label>
-                <Input
-                  required
-                  id="correction-reason"
-                  maxLength={500}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </fieldset>
-            )}
-          </>
-        )
-      )}
+      {!history
+        ? !error && <p role="status">Consultando historial…</p>
+        : !preview && (
+            <>
+              {history.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer font-semibold">
+                    Historial ({history.length})
+                  </summary>
+                  {history.map((r) => (
+                    <article className="mt-4 space-y-2" key={r.requestId}>
+                      <h3>{formatAccountingTimestamp(r.appliedAt)}</h3>
+                      <Impact detail={detail} value={r} />
+                    </article>
+                  ))}
+                </details>
+              )}
+              {blocked ? (
+                <p>Este movimiento no admite correcciones directas.</p>
+              ) : (
+                <fieldset disabled={busy} className="min-w-0 space-y-3">
+                  <Label htmlFor="correction-description">Descripción</Label>
+                  <Input
+                    id="correction-description"
+                    value={description}
+                    maxLength={1000}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
+                  <Label htmlFor="correction-amount">
+                    Importe sin signo · {detail.lines[0]?.accountCurrency}
+                  </Label>
+                  <Input
+                    id="correction-amount"
+                    inputMode="decimal"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  <Label htmlFor="correction-reason">Motivo de la corrección</Label>
+                  <Input
+                    required
+                    id="correction-reason"
+                    maxLength={500}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </fieldset>
+              )}
+            </>
+          )}
       <DialogFooter>
         <Button
           variant="outline"
@@ -348,13 +345,18 @@ function CorrectionForm({
         >
           {preview && !uncertain ? "Volver" : "Cerrar correcciones"}
         </Button>
-        {allowed &&
-          (!history ? (
-            <Button disabled={!token || busy} onClick={() => void run("history")}>
-              Consultar historial
-            </Button>
-          ) : (
-            !blocked && (
+        {!history
+          ? error && (
+              <Button
+                onClick={() => {
+                  setError("")
+                  setHistoryAttempt((n) => n + 1)
+                }}
+              >
+                Reintentar
+              </Button>
+            )
+          : !blocked && (
               <Button
                 disabled={busy || !reason.trim() || !description.trim() || !amount.trim()}
                 onClick={() => void run(preview ? "confirm" : "preview")}
@@ -365,8 +367,7 @@ function CorrectionForm({
                     ? "Confirmar corrección"
                     : "Revisar impacto"}
               </Button>
-            )
-          ))}
+            )}
       </DialogFooter>
     </DialogContent>
   )
